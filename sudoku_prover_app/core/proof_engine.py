@@ -42,7 +42,7 @@ word_to_number = {
 class CloseSubproofInfo:
     start_delta: int
     start_snapshot: State
-    grid_changes: Dict[int,int]
+    grid_changes: Dict[int,int|str]
     elimination_changes: Dict[int,Dict[int,Tuple[str,Any]]]
 
 
@@ -59,11 +59,11 @@ class ProofEngine:
         self._prepared_text = value
 
     @property
-    def prepared_grid_changes(self) -> Dict[int,int]:
+    def prepared_grid_changes(self) -> Dict[int,int|str]:
         return self._prepared_grid_changes
 
     @prepared_grid_changes.setter
-    def prepared_grid_changes(self, value: Dict[int,int]):
+    def prepared_grid_changes(self, value: Dict[int,int|str]):
         
         if not self.generating:
             raise RuntimeError("State Mutation Error: Attempted to modify 'prepared_grid_changes' outside of generating mode.")

@@ -11,12 +11,12 @@ class Delta:
     lean_code: str
     # for now, only additions to both these fields are allowed
     # I currently see no reason to
-    grid_changes: Dict[int,int] # these are the additions to the grid
+    grid_changes: Dict[int,int|str] # these are the additions to the grid
     elimination_changes: Dict[int,Dict[int,Tuple[str,Any]]] # these are additions to eliminations
 
 @dataclass
 class State:
-    grid: List[int | None]
+    grid: List[int | str | None]
     commands_list: List[str] = field(default_factory=list) # pyright: ignore[reportUnknownVariableType]
     lean_file: str = ''
     eliminations: Dict[int,Dict[int,Tuple[str,Any]]] = field(default_factory=dict) # pyright: ignore[reportUnknownVariableType]
