@@ -77,3 +77,30 @@ I am already creating python objects on parsing time for each constraint, so we 
 We can basically assume every constraint will look like Name f data, and every constraint can have its own from_lean_code initializer.
 Creation. Every tactic can add one of these into prepared changes. Say create a LockedSet(cells,name of lemma)
 
+
+
+Not entirely happy with where I ended up tonight
+
+I need to decide where to put constraint initialization
+One idea is to get it done right away, but do we create a State object during puzzle init or do we wait until the proof engine asks for it
+
+Here are the first states in the proof
+GRID            ELIMINATIONS            HYPOTHESES          PROOF TEXT
+empty           empty                   empty               empty
+empty           empty                   empty               lean imports
+empty           empty                   empty               lean lint options
+givens          (givens eliminations?)  all constraints     puzzle definition + grid hypothesis normalization?
+
+or does the grid hypothesis normalization happen later and does given eliminations happen later?
+This may end up leading towards region_eliminate being its own command anyway also
+
+locked_set_in_region, support_set_in_region, digit_in_region are all different
+
+Each will be a seperate user command, but there will also be commands that run these in bulk
+digit_in_unique_region(s) given cell and digit, checks every region for eliminations
+digit(s)_in_unique_region given region, checks for any filled in cells in the region and creates eliminations
+all_digit(s)_in_unique_region(s) checks every unique region for eliminations
+
+
+I'm going to start simply by storing just the lean strings, as if this is just one long proof. No Classes, no fancy stuff
+This will give me a good idea of where to put this stuff.
