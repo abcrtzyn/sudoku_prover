@@ -13,6 +13,7 @@ class Delta:
     # I currently see no reason to
     grid_changes: Dict[int,int|str] # these are the additions to the grid
     elimination_changes: Dict[int,Dict[int,Tuple[str,Any]]] # these are additions to eliminations
+    hypotheses_changes: Dict[str, str]
 
 @dataclass
 class State:
@@ -20,12 +21,13 @@ class State:
     commands_list: List[str] = field(default_factory=list) # pyright: ignore[reportUnknownVariableType]
     lean_file: str = ''
     eliminations: Dict[int,Dict[int,Tuple[str,Any]]] = field(default_factory=dict) # pyright: ignore[reportUnknownVariableType]
+    hypotheses: Dict[str,str] = field(default_factory=dict) # pyright: ignore[reportUnknownVariableType]
     # proof_state is the lean context. proof_state is None if unknown, [] if no goals, has items when there are goals
     proof_state: List[str] | None = field(default=None) # pyright: ignore[reportUnknownVariableType]
 
     def copy(self) -> "State":
         """Create a copy of this state"""
-        return State(self.grid.copy(),self.commands_list.copy(),self.lean_file,deepcopy(self.eliminations),self.proof_state)
+        return State(self.grid.copy(),self.commands_list.copy(),self.lean_file,deepcopy(self.eliminations),self.hypotheses.copy(),self.proof_state)
 
     def add_journal(self, jrnl: "Journal"):
         for delta in jrnl:
@@ -43,6 +45,15 @@ class State:
                 self.eliminations[cell] = dict()
             for digit, info in d.items():
                 self.eliminations[cell][digit] = info
+        for name, hyp in delta.hypotheses_changes.items():
+            if name in self.hypotheses:
+                # change hypothesis I guess
+                raise ValueError('not allowing changing the value of a hypothesis yet', name)
+            else:
+                # add hypothesis
+                self.hypotheses[name] = hyp
+
+        
         self.proof_state = proof_state
 
     def count_goals(self):

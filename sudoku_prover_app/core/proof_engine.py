@@ -44,6 +44,7 @@ class CloseSubproofInfo:
     start_snapshot: State
     grid_changes: Dict[int,int|str]
     elimination_changes: Dict[int,Dict[int,Tuple[str,Any]]]
+    hypotheses_changes: Dict[str,str]
 
 
 P = ParamSpec("P")
@@ -78,6 +79,16 @@ class ProofEngine:
         if not self.generating:
             raise RuntimeError("State Mutation Error: Attempted to modify 'prepared_elimination_changes' outside of generating mode.")
         self._prepared_elimination_changes = value
+    
+    @property
+    def prepared_hypotheses_changes(self) -> Dict[str,str]:
+        return self._prepared_hypotheses_changes
+
+    @prepared_hypotheses_changes.setter
+    def prepared_hypotheses_changes(self, value: Dict[str,str]):
+        if not self.generating:
+            raise RuntimeError("State Mutation Error: Attempted to modify 'prepared_hypotheses_changes' outside of generating mode.")
+        self._prepared_hypotheses_changes = value
 
 
 
@@ -113,6 +124,7 @@ class ProofEngine:
         self.prepared_text = ''
         self.prepared_grid_changes = {}
         self.prepared_elimination_changes = {}
+        self.prepared_hypotheses_changes = {}
 
     def setup(self):
         self.repl.open()
@@ -148,21 +160,29 @@ class ProofEngine:
 
             # start with any initial constraints, might just be given digits
             # anything that I would consider part of the solution that is given gets processed here
-            for name, constraint in self.puzzle.pythonized_constraints.items():
-                match constraint[0]:
-                    case 'Given':
-                        cell = constraint[1][0]
-                        digit = constraint[1][1]
-                        self.tactic(f"lemma c{cell} {{f: Nat -> {self.puzzle.symbols}}} (P: Puzzle f): f {cell} = {digit} := P.{name}")
-                
-                        # create elimination proofs for each
-                        self.prepared_grid_changes[cell] = digit
-                        region_eliminate(self,cell,digit,f'c{cell}')
-                    case 'UniqueSet':
-                        pass
-                    case _:
-                        raise NotImplementedError(f'constraint of type {constraint[0]} has no implementation for initialization')
+            for name, constraint in self.puzzle.qualified_constraints():
+                # check if it is a given cell
+                if mat := re.match(r'f\s+(\d+)\s*=\s*(\w+)',constraint):
+                    # given digit constraint
+                    cell = int(mat.group(1))
+                    symbol = mat.group(2)
+                    if symbol.isnumeric():
+                        symbol = int(symbol)
+                    if symbol not in self.puzzle.symbols_python:
+                        raise ValueError(f'Could not unify {symbol} with anything in {self.puzzle.symbols_python}')
+                    
+                    self.tactic(f"lemma c{cell} {{f: Nat -> {self.puzzle.symbols}}} (P: Puzzle f): f {cell} = {symbol} := P.{name}")
+                    self.prepared_grid_changes[cell] = symbol
+
+                else:
+                    # not a given, put it into hypotheses
+                    self.prepared_hypotheses_changes[name] = constraint
             
+            # generate region eliminations for all the given digits
+            for cell, digit in self.prepared_grid_changes.items():
+                region_eliminate(self,cell,digit)
+
+
             # get a new line in there for spacing reasons
             self.tactic('')
             self.command_internal('intialize constraints')
@@ -184,12 +204,13 @@ class ProofEngine:
 
     def commit(self,cmd: str, proof_state: List[str]):
         """Commit work to the journal and update state"""
-        delta = Delta([cmd],self.prepared_text,self.prepared_grid_changes,self.prepared_elimination_changes)
+        delta = Delta([cmd],self.prepared_text,self.prepared_grid_changes,self.prepared_elimination_changes,self.prepared_hypotheses_changes)
         self.journal.add(delta)
         self.current.add_delta(delta,proof_state)
         self.prepared_text = ''
         self.prepared_grid_changes = {}
         self.prepared_elimination_changes = {}
+        self.prepared_hypotheses_changes = {}
         self.generating = False
 
     def command(self,cmd:str):
@@ -275,12 +296,13 @@ class ProofEngine:
             pre_subproof_state = self.close_subproof.start_snapshot
             subproof_grid_changes = self.close_subproof.grid_changes
             subproof_elimination_changes = self.close_subproof.elimination_changes
+            subproof_hypotheses_changes = self.close_subproof.hypotheses_changes
 
             proof = self.journal.pop_subproof(start_delta)
             cmds = list(proof.commands())
             code = proof.lean_code_file()
             proof_state = self.current.proof_state
-            delta = Delta(cmds,code,subproof_grid_changes,subproof_elimination_changes)
+            delta = Delta(cmds,code,subproof_grid_changes,subproof_elimination_changes,subproof_hypotheses_changes)
             self.journal.add(delta)
             self.current = pre_subproof_state
             self.current.add_delta(delta,proof_state)
@@ -383,13 +405,16 @@ class ProofEngine:
             # and then restore the changes
             subproof_grid_changes = self.prepared_grid_changes
             subproof_elimination_changes = self.prepared_elimination_changes
+            subproof_hypotheses_changes = self.prepared_hypotheses_changes
             self.prepared_grid_changes = {}
             self.prepared_elimination_changes = {}
+            self.prepared_hypotheses_changes = {}
             try:
                 yield
             finally:
                 self.prepared_grid_changes = subproof_grid_changes
                 self.prepared_elimination_changes = subproof_elimination_changes
+                self.prepared_hypotheses_changes = subproof_hypotheses_changes
             # done
         else:
             # get the starting index of the subproof
@@ -397,12 +422,14 @@ class ProofEngine:
             start_delta = len(self.journal)
             subproof_grid_changes = self.prepared_grid_changes
             subproof_elimination_changes = self.prepared_elimination_changes
+            subproof_hypotheses_changes = self.prepared_hypotheses_changes
             self.prepared_grid_changes = {}
             self.prepared_elimination_changes = {}
+            self.prepared_hypotheses_changes = {}
             try:
                 yield
             finally:
-                self.close_subproof = CloseSubproofInfo(start_delta,pre_subproof_state,subproof_grid_changes,subproof_elimination_changes)
+                self.close_subproof = CloseSubproofInfo(start_delta,pre_subproof_state,subproof_grid_changes,subproof_elimination_changes,subproof_hypotheses_changes)
 
 
     def do_subproof(self, prompt: str) -> ProofGenerator:
@@ -606,7 +633,7 @@ apply xin"""
 #         self.current.proof_state = goals
 
 
-def region_eliminate(engine: ProofEngine, cell: int,digit: int,proof_name:str):
+def region_eliminate(engine: ProofEngine, cell: int,digit: int|str):
     """eliminates all of digit from every cell in every region that cell is a part of"""
     for name, constraint in engine.puzzle.pythonized_constraints.items():
         if constraint[0] != 'UniqueSet':

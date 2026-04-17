@@ -1,7 +1,7 @@
 
 
 from dataclasses import dataclass, field
-import re
+# import re
 from typing import Any, Dict, Generator, List, Tuple
 
 # these tell python exactly what and in what order the symbols are
@@ -24,7 +24,7 @@ class Puzzle:
     # import constraints are keyed by the name, value[0] is the suko file name it imports from, value[1] is the lean code
     import_constraints: Dict[str,Tuple[str,str]]
     imported_constraints: Dict[str,str]
-    pythonized_constraints: Dict[str,Tuple[str,Any]] = field(init=False)
+    # pythonized_constraints: Dict[str,Tuple[str,Any]] = field(init=False)
     lean_imports: List[str]
     cell_count_defined_in_file: bool
     cell_layout_defined_in_file: bool
@@ -41,22 +41,22 @@ class Puzzle:
         self.pythonized_constraints = {}
         # find python definitions for the constraints
 
-        for c,code in self.qualified_constraints():
-            if mat := re.match(r'f\s+(\d+)\s*=\s*(\w+)',code):
-                # given digit constraint
-                symbol = mat.group(2)
-                if symbol.isnumeric():
-                    symbol = int(symbol)
-                if symbol not in self.symbols_python:
-                    raise ValueError(f'Could not unify {symbol} with anything in {self.symbols_python}')
-                self.pythonized_constraints[c] = ('Given',(int(mat.group(1)),symbol))
-            elif mat := re.match(r'UniqueSet\s+f\s+({\s*\d+\s*(,\s*\d+\s*)*})',code):
-                # UniqueSet
-                cells = list(map(int, [item.strip() for item in mat.group(1).strip('{ }').split(',')]))
-                self.pythonized_constraints[c] = ('UniqueSet',cells)
-            else:
-                # unknown constraint type
-                raise ValueError(f'No python implementation of the lean code "{code}", it could also not have parsed correctly')
+        # for c,code in self.qualified_constraints():
+        #     if mat := re.match(r'f\s+(\d+)\s*=\s*(\w+)',code):
+        #         # given digit constraint
+        #         symbol = mat.group(2)
+        #         if symbol.isnumeric():
+        #             symbol = int(symbol)
+        #         if symbol not in self.symbols_python:
+        #             raise ValueError(f'Could not unify {symbol} with anything in {self.symbols_python}')
+        #         self.pythonized_constraints[c] = ('Given',(int(mat.group(1)),symbol))
+        #     elif mat := re.match(r'UniqueSet\s+f\s+({\s*\d+\s*(,\s*\d+\s*)*})',code):
+        #         # UniqueSet
+        #         cells = list(map(int, [item.strip() for item in mat.group(1).strip('{ }').split(',')]))
+        #         self.pythonized_constraints[c] = ('UniqueSet',cells)
+        #     else:
+        #         # unknown constraint type
+        #         raise ValueError(f'No python implementation of the lean code "{code}", it could also not have parsed correctly')
 
 
     def generate_lean_structure(self) -> str:

@@ -104,3 +104,23 @@ all_digit(s)_in_unique_region(s) checks every unique region for eliminations
 
 I'm going to start simply by storing just the lean strings, as if this is just one long proof. No Classes, no fancy stuff
 This will give me a good idea of where to put this stuff.
+
+Okay, keeping them as strings is a bad idea because they have to be parsed every single time we need values from them.
+Yes we are going towards classes, but what I see is that we need to turn the constraints into their python structure form during parsing.
+Something like, lean imports section, which will then import the python modules needed as well, then parse constraints section
+This will go though turn each line of lean code into a python object. The object should contain the intial line of text just to make it easier
+Import constaints do not need this treatment. Puzzle.qualified_constraints becomes the method by which these are communicated, 
+which actually is just the initial set of hypotheses for the puzzle.
+
+Constraint()
+    name: str (might just live as the dictionary name, then we arent doubling up)
+    mode: bool (might be needed to differentiate between P.name or name P for use)
+    lean_code: str
+    any other values it might need
+
+    I think the parser will judge based on first word which constraint it is, but then we need a parser to get the values
+    parse(cls, code: str) -> Constraint
+        lean_code =
+
+    maybe we add some tactic functions here too, not sure.
+
