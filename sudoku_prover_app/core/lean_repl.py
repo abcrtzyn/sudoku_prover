@@ -55,6 +55,7 @@ class LeanLspRepl:
 
 
     def open(self):
+        """Create a temp file to work in"""
         self.file_path = get_temp_file(self.project_path)
         self._client = lc.LeanLSPClient(self.project_path)
         self._sfc = self.client.create_file_client(os.path.relpath(self.file_path, self.project_path))
@@ -62,6 +63,7 @@ class LeanLspRepl:
         return self
     
     def close(self):
+        """Close the class and the temp file"""
         if self.client:
             self.client.close()
         if self.file_path is not None:
@@ -75,11 +77,14 @@ class LeanLspRepl:
         self.close()
 
     def check_code(self, full_text: str) -> Tuple[List[str],List[Dict[str,Any]]]:
+        """Give the full text to the Lean server
+        Return current goals and all diagnostics"""
         self.sfc.update_file_content(full_text)
         
         line_num = full_text.count('\n')
         col_num = 0
 
+        # get the current goals if there is any
         if g := cast(Dict[str,Any] | None, self.sfc.get_goal(line_num,col_num)): # pyright: ignore[reportUnknownMemberType]
             goals = cast(List[str],g['goals'])
         else:
@@ -87,14 +92,14 @@ class LeanLspRepl:
         
         # Check diagnostics (errors)
         diagnostics = self.sfc.get_diagnostics()
+        diags = cast(List[Dict[str,Any]],diagnostics.diagnostics) # pyright: ignore[reportUnknownMemberType]
         #print(diagnostics)
         if diagnostics.success:
             # print(diagnostics)
             # I believe this means no errors and no goals, apparently anywhere in the file
-            return (goals,diagnostics.diagnostics)
+            return (goals,diags)
         # print('PAST THE IF')
-        diags = diagnostics.diagnostics # pyright: ignore[reportUnknownVariableType, reportUnknownMemberType]
-        real_diags = []
+        real_diags: List[Dict[str,Any]] = []
         # pour through the stuff
         please_exit = False
         for diag in diags: # pyright: ignore[reportUnknownVariableType]
@@ -121,6 +126,7 @@ class LeanLspRepl:
         return (goals,real_diags) # pyright: ignore[reportUnknownVariableType]
 
 def main():
+    """test function for this class using just a command line interface"""
     history: List[str] = []
 
     with LeanLspRepl(".") as repl:

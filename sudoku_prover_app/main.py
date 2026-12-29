@@ -10,6 +10,8 @@ import sudoku_prover_app.tactics # pyright: ignore[reportUnusedImport]
 
 
 def solve(file_name: str, cont: bool):
+    """Begin solving the puzzle in the file given by file_name using the UI. 
+    If cont, continue from where the proof left off, otherwise, start with no proof steps"""
     
     puzzle, proof_text = import_file(file_name)
 
@@ -32,7 +34,7 @@ def solve(file_name: str, cont: bool):
 
 
 def verify(file_name: str):
-    # verifies the proof of a suko file
+    """Verify the proof steps of the puzzle given by file_name"""
     puzzle, proof_text = import_file(file_name)
 
     print('starting up Lean Server',end=' ',flush=True)
@@ -60,6 +62,11 @@ def verify(file_name: str):
 
 
 def edit(file_name: str, start_blank: bool, template: bool):
+    """Edit a puzzle file
+    NOT IMPLEMENTED
+    give a file name to edit
+    start blank to start with nothing
+    start from a template"""
     if start_blank:
         # edit from blank
         pass

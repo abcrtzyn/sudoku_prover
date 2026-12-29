@@ -1,7 +1,7 @@
 
 
 from sudoku_prover_app.core.registry import registry
-from sudoku_prover_app.core.proof_engine import ProofEngine, ProofGenerator, region_eliminate
+from sudoku_prover_app.core.proof_engine import ProofEngine, ProofGenerator
 
 
 
@@ -56,7 +56,7 @@ def fill(engine: ProofEngine, cell: int, digit: int):
     def run() -> ProofGenerator:
         # set up what changes will occur after the subproof
         engine.prepared_grid_changes[cell] = digit
-        region_eliminate(engine,cell,digit,f'c{cell}')
+        region_eliminate(engine,cell,digit)
 
         yield from have(engine,f'c{cell}', f'f {cell} = {digit}')
         
@@ -216,3 +216,53 @@ def naked_single(engine: ProofEngine,cell: int):
     
     return run
 
+@registry.register('eliminate_digit_in_region',['cell','term'])
+@ProofEngine.command_flow
+def eliminate_digit_in_region(engine: ProofEngine,cell: int, region_hyp: str):
+
+    def validate():
+        # make sure the cell is in the region, make sure the region_hyp is a region hyp
+        if region_hyp not in engine.current.hypotheses:
+            raise ValueError(f'No such hypothesis {region_hyp}')
+        hyp = engine.current.hypotheses[region_hyp]
+        if not (hyp.startswith('UniqueSet') or hyp.startswith('LockedSet')):
+            raise ValueError(f'Hypothesis {region_hyp} is not a region')
+        # is cell in the set
+        # TODO need this extra validation
+
+    yield validate
+
+    
+    
+    
+    def run() -> None:
+        hyp = engine.current.hypotheses[region_hyp]
+
+        print(hyp)
+
+        return
+    
+    return run
+
+
+
+# def region_eliminate(engine: ProofEngine, cell: int,digit: int|str):
+#     """eliminates all of digit from every cell in every region that cell is a part of"""
+#     for name, constraint in engine.current.hypotheses.items():
+#         if not constraint.startswith('UniqueSet'):
+#             continue
+        
+    
+#     for name, constraint in engine.puzzle.pythonized_constraints.items():
+#         if constraint[0] != 'UniqueSet':
+#             continue
+#         if cell in constraint[1]:
+#             for i in constraint[1]:
+#                 if i == cell:
+#                     continue        
+#                 # we have a choice to override a current elimination rule, or keep the first one
+#                 # there are pros and cons to either, but that is for future me to decide.
+#                 # this code OVERRIDES existing elemination rules
+#                 if i not in engine.prepared_elimination_changes:
+#                     engine.prepared_elimination_changes[i] = dict()
+#                 engine.prepared_elimination_changes[i][digit] = ('digit_in_region', (cell,name,proof_name))

@@ -15,7 +15,7 @@ from sudoku_prover_app.core.journal import Delta, Journal, State
 USE_DUMMY = False
 if USE_DUMMY:
     print('warning, using the dummy lean repl')
-    print('change USE_DUMMY in ProofEngine to False before pull')
+    print('change USE_DUMMY in ProofEngine to False before push')
     from sudoku_prover_app.core.dummy_lean_repl import LeanLspRepl
 else:
     from sudoku_prover_app.core.lean_repl import LeanLspRepl
@@ -127,6 +127,7 @@ class ProofEngine:
         self.prepared_hypotheses_changes = {}
 
     def setup(self):
+        """Set up the lean file, and the state variable we are working on"""
         self.repl.open()
 
         self.current = State([None] * self.puzzle.cell_count)
@@ -142,22 +143,22 @@ class ProofEngine:
             self.tactic(import_text)
             self.command_internal('imports')
             self.journal.protected_steps += 1
-            self.generating = True
 
+            self.generating = True
             # set options, maybe we will format how lean wants later, but I don't care
             options_text = 'set_option linter.style.whitespace false\nset_option linter.style.longLine false\n'
             self.tactic(options_text)
             self.command_internal('lint options')
             self.journal.protected_steps += 1
-            self.generating: bool = True
             
+            self.generating = True
             # give the puzzle to Lean
             puzzle_text = self.puzzle.generate_lean_structure()
             self.tactic(puzzle_text)
             self.command_internal('puzzle def')
             self.journal.protected_steps += 1
-            self.generating: bool = True
 
+            self.generating = True
             # start with any initial constraints, might just be given digits
             # anything that I would consider part of the solution that is given gets processed here
             for name, constraint in self.puzzle.qualified_constraints():
@@ -240,6 +241,16 @@ class ProofEngine:
                 return
             case 'undo':
                 raise NotImplementedError('undo is not implemented yet')
+            case 'list-cmd':
+                print('\n'.join(registry.commands.keys()))
+                return
+            case 'list-hyp':
+                for hyp, code in self.current.hypotheses.items():
+                    print(hyp,': ',code,sep='')
+                return
+            case 'print-state':
+                print(self.current)
+                return
             case _:
                 pass
             
@@ -266,7 +277,6 @@ class ProofEngine:
         except CommandError as e:
             print(e)
             return
-
 
         try:
             result = self._active_gen.send(proof_gen)
@@ -631,20 +641,3 @@ apply xin"""
 #         goals, _ = self.repl.check_code(self.current.lean_file)
 #         # keep the proof state
 #         self.current.proof_state = goals
-
-
-def region_eliminate(engine: ProofEngine, cell: int,digit: int|str):
-    """eliminates all of digit from every cell in every region that cell is a part of"""
-    for name, constraint in engine.puzzle.pythonized_constraints.items():
-        if constraint[0] != 'UniqueSet':
-            continue
-        if cell in constraint[1]:
-            for i in constraint[1]:
-                if i == cell:
-                    continue        
-                # we have a choice to override a current elimination rule, or keep the first one
-                # there are pros and cons to either, but that is for future me to decide.
-                # this code OVERRIDES existing elemination rules
-                if i not in engine.prepared_elimination_changes:
-                    engine.prepared_elimination_changes[i] = dict()
-                engine.prepared_elimination_changes[i][digit] = ('digit_in_region', (cell,name,proof_name))
