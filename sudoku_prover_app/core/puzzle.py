@@ -31,7 +31,7 @@ class Puzzle:
     puzzle_level_constraints: Dict[str,str]
     
     # these are actually the constraint name keying the (file name, lean code)
-    import_constraints: Dict[str,Tuple[str,str]]
+    import_constraints: Dict[str,Tuple[str,str,str|None]]
 
     # The flattened constraints obtained from the import templates qualified. A constraint from base looks like base.row1
     # does not contain any top level constraints
@@ -41,7 +41,7 @@ class Puzzle:
     cell_count_defined_in_file: bool
     cell_layout_defined_in_file: bool
     symbols_defined_in_file: bool
-    import_finish_proofs: Dict[str, str] = field(default_factory=dict)
+
     constraints_by_kind: Dict[str, List[Constraint]] = field(init=False, default_factory=dict)
     constraints_by_name: Dict[str, Constraint] = field(init=False, default_factory=dict)
 
@@ -88,13 +88,13 @@ class Puzzle:
 
     def top_level_constraint_instances(self) -> Generator[Constraint, None, None]:
         order = 0
-        for name, (source_file, lean_code) in self.import_constraints.items():
+        for name, (source_file, lean_code, finish_proof) in self.import_constraints.items():
             yield TemplateConstraint.parse(
                 name,
                 lean_code,
                 order,
                 source_file=source_file,
-                finish_proof=self.import_finish_proofs.get(name),
+                finish_proof=finish_proof,
             )
             order += 1
 
@@ -127,17 +127,16 @@ class Template:
     cell_layout: List[Tuple[int,int]] | None
     symbols: str | None
     puzzle_level_constraints: Dict[str,str]
-    import_constraints: Dict[str,Tuple[str,str]]
+    import_constraints: Dict[str,Tuple[str,str,str|None]]
     imported_constraints: Dict[str,str]
     lean_imports: List[str]
     cell_count_defined_in_file: bool
     cell_layout_defined_in_file: bool
     symbols_defined_in_file: bool
-    import_finish_proofs: Dict[str, str] = field(default_factory=dict)
 
-    def top_level_constraints(self) -> Generator[Tuple[str,str],None,None]:
-        yield from ((name, lean_code) for name, (_, lean_code) in self.import_constraints.items())
-        yield from self.puzzle_level_constraints.items()
+    def top_level_constraints(self) -> Generator[Tuple[str,str,str | None],None,None]:
+        yield from ((name, lean_code, finish_proof) for name, (_, lean_code, finish_proof) in self.import_constraints.items())
+        yield from ((name, lean_code, None) for (name, lean_code) in self.puzzle_level_constraints.items())
     
     def qualified_constraints(self) -> Generator[Tuple[str,str],None,None]:
         for constraint_dict in [self.imported_constraints, self.puzzle_level_constraints]:

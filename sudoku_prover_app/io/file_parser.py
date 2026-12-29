@@ -41,8 +41,7 @@ class PuzzleInterpreter(Interpreter): # pyright: ignore[reportMissingTypeArgumen
         self._symbols = symbols
     
     _puzzle_level_constraints: Dict[str,str]
-    _import_constraints: Dict[str,Tuple[str,str]]
-    _import_finish_proofs: Dict[str,str]
+    _import_constraints: Dict[str,Tuple[str,str,str|None]]
     _imported_constraints: Dict[str,str]
 
     _lean_imports: List[str] # a list of lean modules (files) to import
@@ -64,7 +63,6 @@ class PuzzleInterpreter(Interpreter): # pyright: ignore[reportMissingTypeArgumen
         self._symbols: str | None = None
         self._puzzle_level_constraints: Dict[str,str] = {}
         self._import_constraints = {}
-        self._import_finish_proofs = {}
         self._imported_constraints: Dict[str,str] = {}
         self._lean_imports = []
         self._cell_count_defined_in_file: bool = False
@@ -115,7 +113,6 @@ class PuzzleInterpreter(Interpreter): # pyright: ignore[reportMissingTypeArgumen
                 self._cell_count_defined_in_file,
                 self._cell_layout_defined_in_file,
                 self._symbols_defined_in_file,
-                self._import_finish_proofs,
             )
 
         else:
@@ -144,7 +141,6 @@ class PuzzleInterpreter(Interpreter): # pyright: ignore[reportMissingTypeArgumen
                 self._cell_count_defined_in_file,
                 self._cell_layout_defined_in_file,
                 self._symbols_defined_in_file,
-                self._import_finish_proofs,
             )
             template.metadata = self._metadata
             return template
@@ -178,8 +174,8 @@ class PuzzleInterpreter(Interpreter): # pyright: ignore[reportMissingTypeArgumen
         
         self._add_lean_imports(puzzle.lean_imports)
 
-        self._import_constraints[ident] = (file_name,puzzle.lean_code)
-        self._import_finish_proofs[ident] = puzzle.finish_proof
+        # details of the template
+        self._import_constraints[ident] = (file_name,puzzle.lean_code,puzzle.finish_proof)
         # all puzzle_level and imported need to be added to imported, don't care about import
         for name, constraint in puzzle.qualified_constraints():
             new_name = f'{ident}.{name}'
