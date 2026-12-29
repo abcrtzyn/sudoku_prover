@@ -95,6 +95,8 @@ class Delta:
 
 
 class Journal:
+    """Journal keeps track of the command history, every commit and the changes made are stored here"""
+
     def __init__(self, history: Iterable[Delta] | None = None, protected_steps: int = 0):
         self._history = list(history) if history is not None else []
         if not 0 <= protected_steps <= len(self._history):
@@ -126,6 +128,8 @@ class Journal:
         return Journal(deepcopy(self._history), self.protected_steps)
 
     def truncate(self, index: int) -> None:
+        """Go back to journal entry index, delete all future entries, can not go past protected steps"""
+
         if not self.protected_steps <= index <= len(self._history):
             raise ValueError('journal truncation overlaps protected history or is out of range')
         del self._history[index:]
