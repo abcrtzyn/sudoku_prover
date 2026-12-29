@@ -17,9 +17,19 @@ The sections are
 ### TEMPLATE
 
 The template section is only for template files. Being the first line in the file, it signifies to the parser that it is a template file. Template files are not required to fill all the definition fields, and must not have a proof section
-Template section contains two fields:
+Template section contains three fields:
 - `lean_source`, the Lean module path where it is defined
 - `lean_code`, how it should be used by other files like 'NormalSudoku f'
+- `finish_proof`, a Lean proof script used to prove the template's constraint when a puzzle is finished
+
+For example:
+
+```
+TEMPLATE
+lean_source "SudokuProverLogic.BaselineConstraints"
+lean_code "NormalSudoku f"
+finish_proof "constructor; iterate 27 apply injOn_by_card; decide"
+```
 
 ### METADATA
 
@@ -43,6 +53,8 @@ The main section, required by all files. Contains the following key value pairs:
 #### constraints
 
 `constraints` and `imported_constraints` are subsections. Each key value pair in these sections must have a dash before it so that the parser can find the end of the subsection. `imported_constraints` are key value pairs where the value is the path to a template suko file where that imported constraint is defined. A template is allowed to import other templates. If the `cell_count`, `cell_layout`, and `symbols` are defined in more than one file, they must match. `constraints` are key value pairs where the value is the actual lean code that defines it. The name of the constraints can be anything as long as they are unique.
+
+Python recognizes registered constraint kinds by the first word of the Lean expression. Except for givens, use the form `<constraint type> f <other data>`; givens use `f <cell> = <digit>`. They must always be valid Lean code. Unregistered expressions are kept as Lean hypotheses but do not receive Python-side initialization or finish behavior.
 
 example imported constraint section
 ```
