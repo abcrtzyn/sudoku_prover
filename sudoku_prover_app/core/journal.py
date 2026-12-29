@@ -6,13 +6,15 @@ from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import Any, Dict, Generator, Iterable, List, Mapping, Tuple
 
+from sudoku_prover_app.core.constraint_registry import Constraint
+
 @dataclass
 class State:
     grid: List[int | str | None]
     commands_list: List[str] = field(default_factory=list) # pyright: ignore[reportUnknownVariableType]
     lean_file: str = ''
     eliminations: Dict[int,Dict[int | str,Tuple[str,Any] | None]] = field(default_factory=dict) # pyright: ignore[reportUnknownVariableType]
-    hypotheses: Dict[str,str] = field(default_factory=dict) # pyright: ignore[reportUnknownVariableType]
+    hypotheses: Dict[str,List[Constraint]] = field(default_factory=dict) # pyright: ignore[reportUnknownVariableType]
     # proof_state is the lean context. proof_state is None if unknown, [] if no goals, has items when there are goals
     proof_state: List[str] | None = field(default=None) # pyright: ignore[reportUnknownVariableType]
 
@@ -23,7 +25,7 @@ class State:
             self.commands_list.copy(),
             self.lean_file,
             deepcopy(self.eliminations),
-            self.hypotheses.copy(),
+            deepcopy(self.hypotheses),
             self.proof_state.copy() if self.proof_state is not None else None,
         )
 
@@ -48,13 +50,35 @@ class State:
                 else:
                     self.eliminations.setdefault(cell, {})[digit] = info
         for name, hyp in delta.hypotheses_changes.items():
-            if hyp is None:
-                self.hypotheses.pop(name, None)
-            else:
-                self.hypotheses[name] = hyp
+            self.remove_hypothesis(name)
+            if hyp is not None:
+                group = self.hypotheses.setdefault(hyp.kind, [])
+                group.append(hyp)
+                group.sort(key=lambda constraint: constraint.order)
 
         
         self.proof_state = proof_state
+
+    def get_hypothesis(self, name: str) -> Constraint | None:
+        for constraints in self.hypotheses.values():
+            for constraint in constraints:
+                if constraint.name == name:
+                    return constraint
+        return None
+
+    def remove_hypothesis(self, name: str) -> Constraint | None:
+        for kind, constraints in self.hypotheses.items():
+            for index, constraint in enumerate(constraints):
+                if constraint.name == name:
+                    del constraints[index]
+                    if not constraints:
+                        del self.hypotheses[kind]
+                    return constraint
+        return None
+
+    def iter_hypotheses(self) -> Generator[Constraint, None, None]:
+        for constraints in self.hypotheses.values():
+            yield from constraints
 
     def count_goals(self):
         if self.proof_state is None:
@@ -68,7 +92,7 @@ class Delta:
     lean_code: str
     grid_changes: Mapping[int,int | str | None]
     elimination_changes: Mapping[int,Mapping[int | str,Tuple[str,Any] | None]]
-    hypotheses_changes: Mapping[str, str | None]
+    hypotheses_changes: Mapping[str, Constraint | None]
     before_state: State | None = None
 
     def inverse(self) -> "Delta":
@@ -87,7 +111,7 @@ class Delta:
                 for cell, changes in self.elimination_changes.items()
             },
             {
-                name: self.before_state.hypotheses.get(name)
+                name: self.before_state.get_hypothesis(name)
                 for name in self.hypotheses_changes
             },
             self.before_state.copy(),

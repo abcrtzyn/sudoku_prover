@@ -2,6 +2,7 @@ import unittest
 from types import SimpleNamespace
 from typing import Any, cast
 
+from sudoku_prover_app.core.constraint_registry import Constraint
 from sudoku_prover_app.core.argument_parser import ArgumentSpec, parse_args
 from sudoku_prover_app.core.journal import Delta, Journal, State
 from sudoku_prover_app.core.registry import CommandRegistry
@@ -64,17 +65,33 @@ class RegistryTests(unittest.TestCase):
 
 class ReversibleJournalTests(unittest.TestCase):
     def test_delta_inverse_restores_replaced_and_removed_state(self) -> None:
+        original_region = Constraint(
+            'region',
+            'UniqueSet',
+            'UniqueSet f {0, 1}',
+            frozenset({0, 1}),
+            'P.region',
+            0,
+        )
+        new_region = Constraint(
+            'new_region',
+            'UniqueSet',
+            'UniqueSet f {2, 3}',
+            frozenset({2, 3}),
+            'P.new_region',
+            1,
+        )
         before = State(
             [1, None],
             eliminations={0: {2: ('region', 'row1')}},
-            hypotheses={'region': 'UniqueSet f {0, 1}'},
+            hypotheses={'UniqueSet': [original_region]},
         )
         delta = Delta(
             ['change'],
             'Lean text\n',
             {0: 3, 1: 4},
             {0: {2: None, 4: ('locked', 'pair')}},
-            {'region': None, 'new_region': 'UniqueSet f {2, 3}'},
+            {'region': None, 'new_region': new_region},
             before.copy(),
         )
         current = before.copy()

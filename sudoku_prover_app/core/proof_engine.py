@@ -3,10 +3,10 @@ from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass
 import functools
-import re
 from typing import Any, Callable, Concatenate, Dict, Generator, Iterable, List, ParamSpec, Tuple, cast
 
 from sudoku_prover_app.core.argument_parser import parse_args
+from sudoku_prover_app.core.constraint_registry import Constraint, constraint_registry
 from sudoku_prover_app.core.registry import registry
 from sudoku_prover_app.core.core_types import CommandError, CommandOutcome, CommandStatus, CommandTemplate, LeanCheckError, LeanCheckResult, ProofGenerator, RunFunc
 from sudoku_prover_app.io.file_exporter import export_file
@@ -45,7 +45,7 @@ class CloseSubproofInfo:
     start_snapshot: State
     grid_changes: Dict[int,int|str]
     elimination_changes: Dict[int,Dict[int | str,Tuple[str,Any]]]
-    hypotheses_changes: Dict[str,str]
+    hypotheses_changes: Dict[str,Constraint | None]
 
 
 @dataclass
@@ -55,7 +55,7 @@ class CommandTransaction:
     prepared_text: str
     prepared_grid_changes: Dict[int, int | str]
     prepared_elimination_changes: Dict[int, Dict[int | str, Tuple[str, Any]]]
-    prepared_hypotheses_changes: Dict[str, str]
+    prepared_hypotheses_changes: Dict[str, Constraint | None]
     proof_level: int
     place_dot: bool
     closed_subproofs: List[CloseSubproofInfo]
@@ -100,11 +100,11 @@ class ProofEngine:
         self._prepared_elimination_changes = value
     
     @property
-    def prepared_hypotheses_changes(self) -> Dict[str,str]:
+    def prepared_hypotheses_changes(self) -> Dict[str,Constraint | None]:
         return self._prepared_hypotheses_changes
 
     @prepared_hypotheses_changes.setter
-    def prepared_hypotheses_changes(self, value: Dict[str,str]):
+    def prepared_hypotheses_changes(self, value: Dict[str,Constraint | None]):
         if not self.generating:
             raise RuntimeError("State Mutation Error: Attempted to modify 'prepared_hypotheses_changes' outside of generating mode.")
         self._prepared_hypotheses_changes = value
@@ -193,29 +193,15 @@ class ProofEngine:
             self.journal.protected_steps += 1
 
             self.generating = True
-            # start with any initial constraints, might just be given digits
-            # anything that I would consider part of the solution that is given gets processed here
-            for name, constraint in self.puzzle.qualified_constraints():
-                # check if it is a given cell
-                if mat := re.match(r'f\s+(\d+)\s*=\s*(\w+)',constraint):
-                    # given digit constraint
-                    cell = int(mat.group(1))
-                    symbol = mat.group(2)
-                    if symbol.isnumeric():
-                        symbol = int(symbol)
-                    if symbol not in self.puzzle.symbols_python:
-                        raise ValueError(f'Could not unify {symbol} with anything in {self.puzzle.symbols_python}')
-                    
-                    self.tactic(f"lemma c{cell} {{f: Nat -> {self.puzzle.symbols}}} (P: Puzzle f): f {cell} = {symbol} := P.{name}")
-                    self.prepared_grid_changes[cell] = symbol
-
-                else:
-                    # not a given, put it into hypotheses
-                    self.prepared_hypotheses_changes[name] = constraint
-            
-            # generate region eliminations for all the given digits
-            for cell, digit in self.prepared_grid_changes.items():
-                region_eliminate(self,cell,digit)
+            constraints = self.puzzle.constraints_in_order()
+            for constraint in constraints:
+                if constraint.in_hypotheses:
+                    self.prepared_hypotheses_changes[constraint.name] = constraint
+            for constraint in sorted(
+                constraints,
+                key=lambda item: (item.kind != 'Given', item.order),
+            ):
+                constraint_registry.initialize(self, constraint)
 
 
             # get a new line in there for spacing reasons
@@ -369,8 +355,8 @@ class ProofEngine:
                 print('\n'.join(registry.commands.keys()))
                 return
             case 'list-hyp':
-                for hyp, code in self.current.hypotheses.items():
-                    print(hyp,': ',code,sep='')
+                for constraint in self.current.iter_hypotheses():
+                    print(constraint.name,': ',constraint.lean_code,sep='')
                 return
             case 'print-state':
                 print(self.current)
@@ -827,18 +813,9 @@ constructor -- splits into testing constraints and uniqueness
             )
             self.proof_level += 1
             # this relies on the order of .items() and values() being consistent, we can change data structures to a list or something if that ends up not being true
-            for _, constraint in self.puzzle.top_level_constraints():
+            for constraint in self.puzzle.top_level_constraint_instances():
                 self.place_dot()
-                if re.match(r'f\s+\d+\s*=\s*\d',constraint):
-                    self.tactic("decide")
-                elif constraint.startswith('UniqueSet'):
-                    self.tactic('apply injOn_by_card; decide')
-                else:
-                    match constraint:
-                        case "NormalSudoku f":
-                            self.tactic("constructor; iterate 27 apply injOn_by_card; decide")
-                        case _:
-                            raise ValueError(f'do not know how to prove the constraint {constraint}')
+                constraint_registry.finish(self, constraint)
 
             self.proof_level -= 1
             # uniqueness start here

@@ -1,24 +1,35 @@
 import unittest
 from types import SimpleNamespace
 
-from sudoku_prover_app.tactics.basic_tactics import region_eliminate
+from sudoku_prover_app.core.constraint_registry import Constraint, constraint_registry
+from sudoku_prover_app.tactics.basic_tactics import UniqueSet, region_eliminate
 
 
 class RegionEliminationTests(unittest.TestCase):
-    def make_engine(self, hypotheses: dict[str, str], constraints: list[tuple[str, str]]):
+    def make_region(self, name: str, cells: set[int], order: int) -> UniqueSet:
+        constraint = constraint_registry.parse(
+            name,
+            f'UniqueSet f {{{", ".join(map(str, sorted(cells)))}}}',
+            order,
+        )
+        self.assertIsInstance(constraint, UniqueSet)
+        return constraint
+
+    def make_engine(
+        self,
+        hypotheses: list[Constraint],
+        puzzle_constraints: list[Constraint],
+    ):
         return SimpleNamespace(
-            current=SimpleNamespace(hypotheses=hypotheses),
-            puzzle=SimpleNamespace(qualified_constraints=lambda: iter(constraints)),
+            current=SimpleNamespace(hypotheses={'UniqueSet': hypotheses}),
+            puzzle=SimpleNamespace(constraints_by_kind={'UniqueSet': puzzle_constraints}),
             prepared_elimination_changes={},
         )
 
     def test_stages_eliminations_for_other_cells_in_each_unique_region(self) -> None:
         engine = self.make_engine(
-            {
-                'row': 'UniqueSet f { 0, 1, 2 }',
-                'note': 'SomeOtherConstraint f { 2, 4 }',
-            },
-            [('column', 'UniqueSet f {2, 3, 5}')],
+            [self.make_region('row', {0, 1, 2}, 0)],
+            [self.make_region('column', {2, 3, 5}, 1)],
         )
 
         region_eliminate(engine, 2, 'A')
@@ -26,18 +37,16 @@ class RegionEliminationTests(unittest.TestCase):
         self.assertEqual(
             engine.prepared_elimination_changes,
             {
-                0: {'A': ('digit_in_region', (2, 'row', 'h'))},
-                1: {'A': ('digit_in_region', (2, 'row', 'h'))},
-                3: {'A': ('digit_in_region', (2, 'column', 'h'))},
-                5: {'A': ('digit_in_region', (2, 'column', 'h'))},
+                0: {'A': ('digit_in_region', (2, 'row', 'c2'))},
+                1: {'A': ('digit_in_region', (2, 'row', 'c2'))},
+                3: {'A': ('digit_in_region', (2, 'column', 'c2'))},
+                5: {'A': ('digit_in_region', (2, 'column', 'c2'))},
             },
         )
 
     def test_malformed_unique_set_is_reported(self) -> None:
-        engine = self.make_engine({}, [('row', 'UniqueSet f {0, x}')])
-
         with self.assertRaisesRegex(ValueError, 'cell numbers'):
-            region_eliminate(engine, 0, 1)
+            constraint_registry.parse('row', 'UniqueSet f {0, x}', 0)
 
 
 if __name__ == '__main__':

@@ -42,6 +42,7 @@ class PuzzleInterpreter(Interpreter): # pyright: ignore[reportMissingTypeArgumen
     
     _puzzle_level_constraints: Dict[str,str]
     _import_constraints: Dict[str,Tuple[str,str]]
+    _import_finish_proofs: Dict[str,str]
     _imported_constraints: Dict[str,str]
 
     _lean_imports: List[str] # a list of lean modules (files) to import
@@ -57,11 +58,13 @@ class PuzzleInterpreter(Interpreter): # pyright: ignore[reportMissingTypeArgumen
         self._metadata: Dict[str,str] = {}
         self._lean_source: str | None = None
         self._lean_code: str | None = None
+        self._finish_proof: str | None = None
         self._cell_count: int | None = None
         self._cell_layout: List[Tuple[int,int]] | None = None
         self._symbols: str | None = None
         self._puzzle_level_constraints: Dict[str,str] = {}
         self._import_constraints = {}
+        self._import_finish_proofs = {}
         self._imported_constraints: Dict[str,str] = {}
         self._lean_imports = []
         self._cell_count_defined_in_file: bool = False
@@ -111,7 +114,8 @@ class PuzzleInterpreter(Interpreter): # pyright: ignore[reportMissingTypeArgumen
                 self._lean_imports,
                 self._cell_count_defined_in_file,
                 self._cell_layout_defined_in_file,
-                self._symbols_defined_in_file
+                self._symbols_defined_in_file,
+                self._import_finish_proofs,
             )
 
         else:
@@ -122,9 +126,11 @@ class PuzzleInterpreter(Interpreter): # pyright: ignore[reportMissingTypeArgumen
                 raise ValueError('No lean_source was given in the template section')
             if self._lean_code is None:
                 raise ValueError('No lean_code was given in the template section')
+            if self._finish_proof is None:
+                raise ValueError('No finish_proof was given in the template section')
 
 
-            return Template(
+            template = Template(
                 self._lean_source,
                 self._lean_code,
                 self._finish_proof,
@@ -137,8 +143,11 @@ class PuzzleInterpreter(Interpreter): # pyright: ignore[reportMissingTypeArgumen
                 self._lean_imports,
                 self._cell_count_defined_in_file,
                 self._cell_layout_defined_in_file,
-                self._symbols_defined_in_file
+                self._symbols_defined_in_file,
+                self._import_finish_proofs,
             )
+            template.metadata = self._metadata
+            return template
 
 
     def template_section(self, tree: Tree[Any]):
@@ -170,6 +179,7 @@ class PuzzleInterpreter(Interpreter): # pyright: ignore[reportMissingTypeArgumen
         self._add_lean_imports(puzzle.lean_imports)
 
         self._import_constraints[ident] = (file_name,puzzle.lean_code)
+        self._import_finish_proofs[ident] = puzzle.finish_proof
         # all puzzle_level and imported need to be added to imported, don't care about import
         for name, constraint in puzzle.qualified_constraints():
             new_name = f'{ident}.{name}'
@@ -254,6 +264,9 @@ def import_file(file_name: str, is_puzzle: Literal[True] = True, seen_files: Set
 def import_file(file_name: str, is_puzzle: Literal[False], seen_files: Set[str] | None = None) -> Tuple[Template, List[Tuple[str,int]]]: ...
 
 def import_file(file_name: str,is_puzzle: bool = True, seen_files: Set[str] | None = None):
+    # Ensure built-in constraint parsers and lifecycle hooks are registered for direct parser users.
+    import sudoku_prover_app.tactics # pyright: ignore[reportUnusedImport]
+
     # change the file to a full path for error reporting
     if file_name:
         file_name = os.path.abspath(file_name)
