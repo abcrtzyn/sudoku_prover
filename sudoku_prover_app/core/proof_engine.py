@@ -44,7 +44,7 @@ class CloseSubproofInfo:
     start_delta: int
     start_snapshot: State
     grid_changes: Dict[int,int|str]
-    elimination_changes: Dict[int,Dict[int,Tuple[str,Any]]]
+    elimination_changes: Dict[int,Dict[int | str,Tuple[str,Any]]]
     hypotheses_changes: Dict[str,str]
 
 
@@ -54,7 +54,7 @@ class CommandTransaction:
     journal: Journal
     prepared_text: str
     prepared_grid_changes: Dict[int, int | str]
-    prepared_elimination_changes: Dict[int, Dict[int, Tuple[str, Any]]]
+    prepared_elimination_changes: Dict[int, Dict[int | str, Tuple[str, Any]]]
     prepared_hypotheses_changes: Dict[str, str]
     proof_level: int
     place_dot: bool
@@ -90,11 +90,11 @@ class ProofEngine:
         self._prepared_grid_changes = value
 
     @property
-    def prepared_elimination_changes(self) -> Dict[int,Dict[int,Tuple[str,Any]]]:
+    def prepared_elimination_changes(self) -> Dict[int,Dict[int | str,Tuple[str,Any]]]:
         return self._prepared_elimination_changes
 
     @prepared_elimination_changes.setter
-    def prepared_elimination_changes(self, value: Dict[int,Dict[int,Tuple[str,Any]]]):
+    def prepared_elimination_changes(self, value: Dict[int,Dict[int | str,Tuple[str,Any]]]):
         if not self.generating:
             raise RuntimeError("State Mutation Error: Attempted to modify 'prepared_elimination_changes' outside of generating mode.")
         self._prepared_elimination_changes = value

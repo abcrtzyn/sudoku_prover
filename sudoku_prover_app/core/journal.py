@@ -11,7 +11,7 @@ class State:
     grid: List[int | str | None]
     commands_list: List[str] = field(default_factory=list) # pyright: ignore[reportUnknownVariableType]
     lean_file: str = ''
-    eliminations: Dict[int,Dict[int,Tuple[str,Any] | None]] = field(default_factory=dict) # pyright: ignore[reportUnknownVariableType]
+    eliminations: Dict[int,Dict[int | str,Tuple[str,Any] | None]] = field(default_factory=dict) # pyright: ignore[reportUnknownVariableType]
     hypotheses: Dict[str,str] = field(default_factory=dict) # pyright: ignore[reportUnknownVariableType]
     # proof_state is the lean context. proof_state is None if unknown, [] if no goals, has items when there are goals
     proof_state: List[str] | None = field(default=None) # pyright: ignore[reportUnknownVariableType]
@@ -67,7 +67,7 @@ class Delta:
     user_commands: List[str]
     lean_code: str
     grid_changes: Mapping[int,int | str | None]
-    elimination_changes: Mapping[int,Mapping[int,Tuple[str,Any] | None]]
+    elimination_changes: Mapping[int,Mapping[int | str,Tuple[str,Any] | None]]
     hypotheses_changes: Mapping[str, str | None]
     before_state: State | None = None
 

@@ -1,11 +1,14 @@
 
 
+import itertools
+import re
+
 from sudoku_prover_app.core.registry import registry
 from sudoku_prover_app.core.proof_engine import ProofEngine, ProofGenerator
 
 
 
-def generate_elimination_proof(engine: ProofEngine,cell: int, digit: int, hypothesis: str):
+def generate_elimination_proof(engine: ProofEngine,cell: int, digit: int | str, hypothesis: str):
     """Given the current cell and digit and hypothesis name to eliminate
     eliminates this contradictory case"""
     
@@ -14,6 +17,7 @@ def generate_elimination_proof(engine: ProofEngine,cell: int, digit: int, hypoth
         engine.tactic(f'exfalso; {proof}')
     elif cell in engine.current.eliminations and digit in engine.current.eliminations[cell]:
         elim = engine.current.eliminations[cell][digit]
+        assert elim is not None, "elimitation is none after explicilty checking that it exists"
         if elim[0] == 'digit_in_region':
             proof = f'exact digit_in_region {hypothesis} P.{elim[1][1]} ({elim[1][2]} P)'
         else:
@@ -235,23 +239,32 @@ def eliminate_digit_in_region(engine: ProofEngine,cell: int, region_hyp: str):
 
 
 
-# def region_eliminate(engine: ProofEngine, cell: int,digit: int|str):
-#     """eliminates all of digit from every cell in every region that cell is a part of"""
-#     for name, constraint in engine.current.hypotheses.items():
-#         if not constraint.startswith('UniqueSet'):
-#             continue
-        
+def region_eliminate(engine: ProofEngine, cell: int,digit: int|str):
+    """Stage region-based eliminations for every other cell in each containing unique region."""
     
-#     for name, constraint in engine.puzzle.pythonized_constraints.items():
-#         if constraint[0] != 'UniqueSet':
-#             continue
-#         if cell in constraint[1]:
-#             for i in constraint[1]:
-#                 if i == cell:
-#                     continue        
-#                 # we have a choice to override a current elimination rule, or keep the first one
-#                 # there are pros and cons to either, but that is for future me to decide.
-#                 # this code OVERRIDES existing elemination rules
-#                 if i not in engine.prepared_elimination_changes:
-#                     engine.prepared_elimination_changes[i] = dict()
-#                 engine.prepared_elimination_changes[i][digit] = ('digit_in_region', (cell,name,proof_name))
+    for name, constraint in itertools.chain(engine.current.hypotheses.items(),engine.puzzle.qualified_constraints()):
+        if re.match(r"\s*UniqueSet(?:\s|$)", constraint) is None:
+            continue
+
+        match = re.fullmatch(r"\s*UniqueSet\s+f\s*\{\s*([^{}]*)\s*\}\s*", constraint)
+        if match is None:
+            raise ValueError(f'Could not parse UniqueSet constraint {name}: {constraint}')
+
+        cell_list = match.group(1).strip()
+        region_cells: set[int] = set()
+        if cell_list:
+            try:
+                region_cells = {int(region_cell.strip()) for region_cell in cell_list.split(',')}
+            except ValueError as error:
+                raise ValueError(f'Could not parse cell numbers in UniqueSet constraint {name}: {constraint}') from error
+
+        if cell not in region_cells:
+            continue
+
+        for region_cell in region_cells:
+            if region_cell == cell:
+                continue
+            engine.prepared_elimination_changes.setdefault(region_cell, {})[digit] = (
+                'digit_in_region',
+                (cell, name, f'c{cell}'),
+            )
