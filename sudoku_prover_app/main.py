@@ -20,13 +20,7 @@ def solve(file_name: str, cont: bool):
         print('done')
 
         if cont:
-            # run through proof steps
-            for line,line_number in proof_text:
-                try:
-                    engine.command(line)
-                except Exception as e:
-                    e.add_note(f'{file_name}:{line_number} produced this error.')
-                    raise e
+            engine.execute_batch(proof_text, file_name)
 
         print('starting up the UI')
         from sudoku_prover_app.ui import solver_ui # This keeps arcade from trying to run for other commands like verify
@@ -42,12 +36,7 @@ def verify(file_name: str):
         print('done')
 
         print('running through the proof')
-        for line,line_number in proof_text:
-            try:
-                engine.command(line)
-            except Exception as e:
-                e.add_note(f'{file_name}:{line_number} produced this error.')
-                raise e
+        engine.execute_batch(proof_text, file_name)
         
         if engine.current.count_goals() != 0:
             print("the proof looks incomplete")

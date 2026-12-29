@@ -1,0 +1,3 @@
+- Read-Only Zone: Never edit .lean files, only read them to verify theorem names and arguments.
+- Preserve Existing Architecture: Extend the current registry and command system rather than rewriting them from scratch.
+- Golden Rule for UI: Keep all UI code strictly decoupled. The UI should only construct commands or call the command system, never format raw Lean strings directly.

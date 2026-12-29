@@ -3,7 +3,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 import functools
 import re
-from typing import Any, Callable, Concatenate, Dict, Generator, List, ParamSpec, Tuple, cast
+from typing import Any, Callable, Concatenate, Dict, Generator, Iterable, List, ParamSpec, Tuple, cast
 
 from sudoku_prover_app.core.argument_parser import parse_args
 from sudoku_prover_app.core.registry import registry
@@ -114,6 +114,7 @@ class ProofEngine:
         self._place_dot: bool = False
         self.no_commit_flag: int = 0
         self.close_subproof: CloseSubproofInfo | None = None
+        self._batch_mode = False
         # generating is the generator rollback safety flag
         # if it is False, then no changes have been made to the state, we can safely enter another command without issue
         # if it is True, any errors must crash because they have modified the state of the active generator.
@@ -203,7 +204,7 @@ class ProofEngine:
 
     """The functions that make this whole thing work"""
 
-    def commit(self,cmd: str, proof_state: List[str]):
+    def commit(self,cmd: str, proof_state: List[str] | None):
         """Commit work to the journal and update state"""
         delta = Delta([cmd],self.prepared_text,self.prepared_grid_changes,self.prepared_elimination_changes,self.prepared_hypotheses_changes)
         self.journal.add(delta)
@@ -291,12 +292,14 @@ class ProofEngine:
             print('non-command-error in command processing or text creation')
             raise
 
-        try:
-            goals, _ = self.repl.check_code(self.current.lean_file + self.prepared_text)
-            
-        except Exception:
-            print('error in execution')
-            raise
+        if self._batch_mode:
+            goals = None
+        else:
+            try:
+                goals, _ = self.check_current_document()
+            except Exception:
+                print('error in execution')
+                raise
         # this code is good, lets commit it
         self.commit(cmd, goals)
 
@@ -321,9 +324,64 @@ class ProofEngine:
         
         return self.terminal_prompt
 
+    def check_current_document(self) -> Tuple[List[str], List[Dict[str, Any]]]:
+        """Synchronize the current Lean document and refresh the known goals."""
+        goals, diagnostics = self.repl.check_code(self.current.lean_file + self.prepared_text)
+        self.current.proof_state = goals
+        return goals, diagnostics
+
+    def execute_batch(
+        self,
+        commands: Iterable[str | Tuple[str, int]],
+        source_name: str | None = None,
+    ) -> str:
+        """Replay commands without Lean checks between commands, then check once."""
+        if self._batch_mode:
+            raise RuntimeError('Batch execution is already active')
+
+        self._batch_mode = True
+        completed = 0
+        try:
+            for item in commands:
+                if isinstance(item, tuple):
+                    cmd, line_number = item
+                else:
+                    cmd, line_number = item, None
+                if not cmd.strip():
+                    continue
+
+                prior_command_count = len(self.current.commands_list)
+                try:
+                    self.command(cmd)
+                except Exception as error:
+                    if source_name is not None and line_number is not None:
+                        error.add_note(f'{source_name}:{line_number} produced this error.')
+                    raise
+
+                if len(self.current.commands_list) == prior_command_count:
+                    error = ValueError(f'Command did not execute: {cmd}')
+                    if source_name is not None and line_number is not None:
+                        error.add_note(f'{source_name}:{line_number} produced this error.')
+                    raise error
+                completed += 1
+
+            try:
+                self.check_current_document()
+            except Exception as error:
+                if source_name is not None:
+                    error.add_note(
+                        f'Lean rejected the replayed document from {source_name} '
+                        f'after {completed} commands.'
+                    )
+                raise
+        finally:
+            self._batch_mode = False
+
+        return self.terminal_prompt
+
     def command_internal(self,cmd:str):
         """internal run prepared and commit, used for setup and such"""
-        goals, _ = self.repl.check_code(self.current.lean_file + self.prepared_text)
+        goals, _ = self.check_current_document()
         self.commit(cmd,goals)
 
     def main(self) -> Generator[str|CommandError,ProofGenerator,None]:

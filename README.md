@@ -39,9 +39,9 @@ It runs the python file in `sudoku_prover_app/main.py`, meaning you can run it h
 
 The program has a few commands
 
-- `sudoku solve [file]` will run though whatever proof is in the file, then will open up the solving interface and let you solve from there. `--fresh` or `-f` lets you start with an empty proof. `--continue` or `-c` is default.
+- `sudoku solve [file]` will replay whatever proof is in the file, then open the solving interface. Replay checks the accumulated proof with Lean once; commands entered interactively are checked after each step. `--fresh` or `-f` lets you start with an empty proof. `--continue` or `-c` is default.
 
-- `sudoku verify [file]` will run through the proof to check if the proof is complete and correct. Once there are many puzzles with many constraints, this will be used as a testing system.
+- `sudoku verify [file]` will replay the proof and check it with Lean once to determine whether it is complete and correct. Once there are many puzzles with many constraints, this will be used as a testing system.
 
 - `sudoku edit [file]` will open up the editor and allow you to create a puzzle. It is not implemented yet. It will allow for the placement of cells on a grid and be able to add constraints through drawing or selecting. `--blank` or `-b` starts from a blank puzzle with no cells (no file input needed), `--template` or `-t` starts from the given template file, useful if you want to add on top of an existing 9x9 normal sudoku rules apply puzzle.
 
