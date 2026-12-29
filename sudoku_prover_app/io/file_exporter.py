@@ -9,7 +9,7 @@ from sudoku_prover_app.core.puzzle import Puzzle, Template
 
 grammar_file = Path(__file__).resolve().parent.parent.parent.joinpath('suko.lark')
 
-EXPECTED_HASH = "8584c8db" # current version
+EXPECTED_HASH = "8ed32b16" # current version
 
 with open(grammar_file, 'rb') as f:
     current = hashlib.md5(f.read()).hexdigest()[:8]
@@ -35,6 +35,7 @@ def export_file(filename: str, puzzle: Puzzle | Template, proof: Iterable[str] |
             f.write('TEMPLATE\n')
             f.write(f'lean_source "{puzzle.lean_source}\n"')
             f.write(f'lean_code {puzzle.lean_code}')
+            f.write(f'finish_proof {puzzle.finish_proof}')
         # metadata section
         if puzzle.metadata:
             f.write('METADATA\n')

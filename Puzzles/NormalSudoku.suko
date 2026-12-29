@@ -1,6 +1,7 @@
 TEMPLATE
 lean_source "SudokuProverLogic.BaselineConstraints"
 lean_code "NormalSudoku f"
+finish_proof "constructor; iterate 27 apply injOn_by_card; decide"
 METADATA
 name "Normal Sudoku"
 description "Normal Sudoku Rules Apply! Note that this definition does not care what type of symbols are used, could be 0-8 or 1-9, doesn't matter"

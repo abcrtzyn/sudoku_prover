@@ -127,6 +127,7 @@ class PuzzleInterpreter(Interpreter): # pyright: ignore[reportMissingTypeArgumen
             return Template(
                 self._lean_source,
                 self._lean_code,
+                self._finish_proof,
                 self._cell_count,
                 self._cell_layout,
                 self._symbols,
@@ -145,9 +146,11 @@ class PuzzleInterpreter(Interpreter): # pyright: ignore[reportMissingTypeArgumen
             raise Exception(f"{self.file_name}:{tree.meta.line}:{tree.meta.column} Can not create a puzzle from a suko TEMPLATE")
         lean_module = clean_str(tree.children[0]) # pyright: ignore[reportArgumentType]
         lean_code = clean_str(tree.children[1]) # pyright: ignore[reportArgumentType]
+        finish_proof = clean_str(tree.children[2]) # pyright: ignore[reportArgumentType]
         self._lean_source = lean_module
         self._add_lean_imports([lean_module])
         self._lean_code = lean_code
+        self._finish_proof = finish_proof
     
     def metadata_entry(self, tree: Tree[Any]):
         key = tree.children[0].value # pyright: ignore[reportUnknownVariableType, reportUnknownMemberType, reportAttributeAccessIssue]

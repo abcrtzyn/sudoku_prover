@@ -104,6 +104,7 @@ class Template:
     metadata: Dict[str,str] = field(init=False)
     lean_source: str
     lean_code: str
+    finish_proof: str
     cell_count: int | None
     cell_layout: List[Tuple[int,int]] | None
     symbols: str | None
