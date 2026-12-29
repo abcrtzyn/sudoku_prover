@@ -5,7 +5,7 @@ from typing import Any, cast
 from sudoku_prover_app.core.constraint_registry import Constraint
 from sudoku_prover_app.core.argument_parser import ArgumentSpec, parse_args
 from sudoku_prover_app.core.journal import Delta, Journal, State
-from sudoku_prover_app.core.registry import CommandRegistry
+from sudoku_prover_app.core.tactic_registry import CommandRegistry
 
 
 class ArgumentParserTests(unittest.TestCase):

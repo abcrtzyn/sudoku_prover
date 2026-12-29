@@ -7,10 +7,13 @@ from typing import Any, Callable, Concatenate, Dict, Generator, Iterable, List, 
 
 from sudoku_prover_app.core.argument_parser import parse_args
 from sudoku_prover_app.core.constraint_registry import Constraint, constraint_registry
-from sudoku_prover_app.core.registry import registry
+from sudoku_prover_app.core.tactic_registry import command_registry
 from sudoku_prover_app.core.core_types import CommandError, CommandOutcome, CommandStatus, CommandTemplate, LeanCheckError, LeanCheckResult, ProofGenerator, RunFunc
 from sudoku_prover_app.io.file_exporter import export_file
 from sudoku_prover_app.core.journal import Delta, Journal, State
+
+CONTROLS = {'save', 'undo', 'list-cmd', 'list-hyp', 'print-state', 'exit'}
+
 
 # TODO, make this an environment variable I guess
 USE_DUMMY = False
@@ -315,10 +318,9 @@ class ProofEngine:
         self._current_transaction = None
 
         command_name = cmd.split(maxsplit=1)[0] if cmd.split() else ''
-        controls = {'save', 'undo', 'list-cmd', 'list-hyp', 'print-state', 'exit'}
         if len(self.current.commands_list) > prior_command_count:
             return CommandOutcome(CommandStatus.COMMITTED, prompt)
-        if command_name in controls or not command_name:
+        if command_name in CONTROLS or not command_name:
             return CommandOutcome(CommandStatus.CONTROL, prompt)
 
         self._rollback_command_transaction(transaction)
@@ -326,7 +328,8 @@ class ProofEngine:
 
     def _command_impl(self,cmd:str):
         """user input function, given a command, gives it to the active proof generator,
-        returns with the next user propmt"""
+        returns with the next user prompt"""
+
         if not cmd.strip():
             print('no command given, no action taken')
             return
@@ -336,41 +339,40 @@ class ProofEngine:
         
         # find the right commamnd
         # ui commands first
-
-        # NOTE, every single one of these ui commands must exit, return or raise an error
-        # I guess at this point, if they don't they will error because they arent in the registry
-        match name:
-            case 'exit':
-                exit(0)
-            case 'save':
-                if params_str.count(' ') > 0:
-                    print('expected "save filepath"')
+        if name in CONTROLS:
+            # NOTE, every single one of these ui commands must exit, return or raise an error
+            # I guess at this point, if they don't they will error because they arent in the command_registry
+            match name:
+                case 'exit':
+                    exit(0)
+                case 'save':
+                    if params_str.count(' ') > 0:
+                        print('expected "save filepath"')
+                        return
+                    export_file(params_str,self.puzzle,self.journal.export_commands())
                     return
-
-                export_file(params_str,self.puzzle,self.journal.export_commands())
-                return
-            case 'undo':
-                return self.undo()
-            case 'list-cmd':
-                print('\n'.join(registry.commands.keys()))
-                return
-            case 'list-hyp':
-                for constraint in self.current.iter_hypotheses():
-                    print(constraint.name,': ',constraint.lean_code,sep='')
-                return
-            case 'print-state':
-                print(self.current)
-                return
-            case _:
-                pass
-            
+                case 'undo':
+                    return self.undo()
+                case 'list-cmd':
+                    print('\n'.join(command_registry.commands.keys()))
+                    return
+                case 'list-hyp':
+                    for constraint in self.current.iter_hypotheses():
+                        print(constraint.name,': ',constraint.lean_code,sep='')
+                    return
+                case 'print-state':
+                    print(self.current)
+                    return
+                case _:
+                    raise NotImplementedError(f'no implementation for ui command "{name}"')
+                
         # done with cli commands, now for regular commands
 
-        if name not in registry.commands:
+        if name not in command_registry.commands:
             print(f'Unknown command {name}')
             return
         
-        entry = registry.commands[name]
+        entry = command_registry.commands[name]
         func = entry.func
 
         try:
@@ -394,7 +396,7 @@ class ProofEngine:
             result = self._active_gen.send(proof_gen)
             if isinstance(result, CommandError):
                 raise result
-            self.terminal_prompt = cast(str, result)
+            self.terminal_prompt = result
         except CommandError as e:
             print(e)
             # this is a safe error
@@ -763,7 +765,7 @@ class ProofEngine:
 #             cmd = yield prompt
 #             yield from self.handle_input(cmd)
 
-    @registry.register('finish',[])
+    @command_registry.register('finish',[])
     @command_flow
     def finish(self):
         """Where all the digits are known, this function finishes out the proof.

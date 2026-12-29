@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import ClassVar
 
 from sudoku_prover_app.core.constraint_registry import Constraint, constraint_registry
-from sudoku_prover_app.core.registry import registry
+from sudoku_prover_app.core.tactic_registry import command_registry
 from sudoku_prover_app.core.proof_engine import ProofEngine, ProofGenerator
 
 
@@ -69,7 +69,6 @@ class Given(Constraint):
             f"(P: Puzzle f): f {cell} = {digit} := {self.proof_reference}"
         )
         engine.prepared_grid_changes[cell] = digit
-        region_eliminate(engine, cell, digit)
 
     def finish(self, engine: ProofEngine) -> None:
         engine.tactic('decide')
@@ -138,7 +137,7 @@ def generate_elimination_proof(engine: ProofEngine,cell: int, digit: int | str, 
         print(f'no elimination present for {cell} {digit}')
         exit(5)
 
-@registry.register('have',['term','line'])
+@command_registry.register('have',['term','line'])
 @ProofEngine.command_flow
 def have(engine: ProofEngine, name: str, goal: str):
     """generates a have goal in Lean, can be anything at this point, there will be rules later..."""
@@ -160,7 +159,7 @@ def have(engine: ProofEngine, name: str, goal: str):
 
     return run
     
-@registry.register('fill',['cell','symbol'])
+@command_registry.register('fill',['cell','symbol'])
 @ProofEngine.command_flow
 def fill(engine: ProofEngine, cell: int, digit: int):
     """special case to fill a cell with a digit, creates the goal and after is proved, adds it to the datastructures and creates eliminations"""
@@ -176,7 +175,7 @@ def fill(engine: ProofEngine, cell: int, digit: int):
         
     return run
 
-@registry.register('cell_cases',['cell'])
+@command_registry.register('cell_cases',['cell'])
 @ProofEngine.command_flow
 def cell_cases(engine: ProofEngine, cell: int):
 
@@ -259,7 +258,7 @@ def cell_cases(engine: ProofEngine, cell: int):
 
 # #         yield from engine.support_cases('h',digit)
 
-@registry.register('rfl',[])
+@command_registry.register('rfl',[])
 @ProofEngine.command_flow
 def rfl(engine: ProofEngine):
     yield lambda: None
@@ -270,7 +269,7 @@ def rfl(engine: ProofEngine):
 
     return run
 
-@registry.register('exact',['term'])
+@command_registry.register('exact',['term'])
 @ProofEngine.command_flow
 def exact(engine: ProofEngine,hypothesis: str):
     yield lambda: None
@@ -281,7 +280,7 @@ def exact(engine: ProofEngine,hypothesis: str):
 
     return run
 
-@registry.register('naked_single',['cell'])
+@command_registry.register('naked_single',['cell'])
 @ProofEngine.command_flow
 def naked_single(engine: ProofEngine,cell: int):
         
@@ -319,7 +318,7 @@ def naked_single(engine: ProofEngine,cell: int):
     
     return run
 
-@registry.register('eliminate_digit_in_region',['cell','term'])
+@command_registry.register('eliminate_digit_in_region',['cell','term'])
 @ProofEngine.command_flow
 def eliminate_digit_in_region(engine: ProofEngine,cell: int, region_hyp: str):
 

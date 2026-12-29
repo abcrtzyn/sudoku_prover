@@ -13,7 +13,6 @@ if TYPE_CHECKING:
 
 
 @dataclass
-
 class CommandEntry:
     func: Callable[Concatenate['ProofEngine',...],ProofGenerator]
     arguments: List[ArgumentSpec]
@@ -47,7 +46,7 @@ class CommandRegistry:
 
         def decorator(func: Callable[Concatenate['ProofEngine',...],ProofGenerator]):
             if not getattr(func, '_is_command_flow', False):
-                raise TypeError('Tactic must have decoration @command_flow before being registered (means put @registry.register(), then @command_flow, then def func)')
+                raise TypeError('Tactic must have decoration @command_flow before being registered (means put @command_registry.register(), then @command_flow, then def func)')
 
             if name in self.commands:
                 raise ValueError(f'command {name} is already registered')
@@ -67,6 +66,6 @@ class CommandRegistry:
         return decorator
 
 
-registry = CommandRegistry()
+command_registry = CommandRegistry()
 
 
