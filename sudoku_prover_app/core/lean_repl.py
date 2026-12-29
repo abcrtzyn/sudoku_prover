@@ -1,7 +1,8 @@
 import os
 import tempfile
-from typing import Any, Dict, List, Tuple, cast
+from typing import Any, Dict, List, cast
 import leanclient as lc  # pyright: ignore[reportMissingTypeStubs]
+from sudoku_prover_app.core.types import LeanCheckError, LeanCheckResult, LeanDiagnostic
 
 # temp dir from the lean project path
 TEMP_DIR = ".lean_temp"
@@ -76,9 +77,8 @@ class LeanLspRepl:
     def __exit__(self, exc_type, exc_val, exc_tb): # pyright: ignore[reportMissingParameterType, reportUnknownParameterType]
         self.close()
 
-    def check_code(self, full_text: str) -> Tuple[List[str],List[Dict[str,Any]]]:
-        """Give the full text to the Lean server
-        Return current goals and all diagnostics"""
+    def check_code(self, full_text: str) -> LeanCheckResult:
+        """Check a document and return goals and diagnostics, raising typed Lean errors."""
         self.sfc.update_file_content(full_text)
         
         line_num = full_text.count('\n')
@@ -94,14 +94,8 @@ class LeanLspRepl:
         diagnostics = self.sfc.get_diagnostics()
         diags = cast(List[Dict[str,Any]],diagnostics.diagnostics) # pyright: ignore[reportUnknownMemberType]
         #print(diagnostics)
-        if diagnostics.success:
-            # print(diagnostics)
-            # I believe this means no errors and no goals, apparently anywhere in the file
-            return (goals,diags)
-        # print('PAST THE IF')
-        real_diags: List[Dict[str,Any]] = []
-        # pour through the stuff
-        please_exit = False
+        real_diags: List[LeanDiagnostic] = []
+        errors: List[LeanDiagnostic] = []
         for diag in diags: # pyright: ignore[reportUnknownVariableType]
             message = cast(str,diag['message'])
             severity = cast(int,diag['severity'])
@@ -111,19 +105,15 @@ class LeanLspRepl:
                 continue
             if message.startswith('unexpected end of input'):
                 continue
-            if severity != 1:
-                print('[!] Lean gave a warning')
-                real_diags.append(diag)
-                continue
-            please_exit = True
-            
-            print(f'[!] Lean error\n{message}')
-            real_diags.append(diag)
-        
-        if please_exit:
-            raise Exception('Lean gave some errors, look above traceback')
+            diagnostic = LeanDiagnostic.from_payload(diag)
+            real_diags.append(diagnostic)
+            if severity == 1:
+                errors.append(diagnostic)
 
-        return (goals,real_diags) # pyright: ignore[reportUnknownVariableType]
+        if errors:
+            raise LeanCheckError(errors)
+
+        return LeanCheckResult(goals, real_diags)
 
 def main():
     """test function for this class using just a command line interface"""

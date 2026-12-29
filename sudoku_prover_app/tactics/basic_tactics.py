@@ -197,22 +197,11 @@ def naked_single(engine: ProofEngine,cell: int):
     digit = not_eliminated
     
     
-    def run() -> None:
-        engine.no_commit_flag += 1
-        # naked single macro. fills the cell with the digit by doing cases on that cell
-        # yield from engine.fill(cell,digit,engine.cell_cases(cell,{digit: engine.rfl()}))
-        # for right now, this function has to has to handle the genartors itengine
-        gen = fill(engine,cell,digit)
-        _ = next(gen)
-        _ = gen.send(cell_cases(engine,cell))
-        try:
-            _ = gen.send(rfl(engine))
-        except StopIteration:
-            pass
-        
-        engine.no_commit_flag -= 1
-
-        return
+    def run() -> ProofGenerator:
+        return engine.compose_macro(
+            fill(engine,cell,digit),
+            (cell_cases(engine,cell), rfl(engine)),
+        )
     
     return run
 

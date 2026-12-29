@@ -1,5 +1,5 @@
 
-from typing import Any, Dict, List, Tuple
+from sudoku_prover_app.core.types import LeanCheckResult
 
 
 
@@ -20,7 +20,7 @@ class LeanLspRepl:
     def __exit__(self, exc_type, exc_val, exc_tb): # pyright: ignore[reportMissingParameterType, reportUnknownParameterType]
         self.close()
 
-    def check_code(self, full_text: str) -> Tuple[List[str],List[Dict[str,Any]]]:
+    def check_code(self, full_text: str) -> LeanCheckResult:
         print(full_text)
         print('I am dummy')
-        return ([],[])
+        return LeanCheckResult([], [])

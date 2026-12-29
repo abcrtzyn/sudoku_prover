@@ -1,35 +1,33 @@
 
 
+from __future__ import annotations
+
 from copy import deepcopy
 from dataclasses import dataclass, field
-from typing import Any, Dict, Generator, List, Tuple
-
-@dataclass
-class Delta:
-    """A class to represent a proof section. Each delta will be a sub-proof (list of commands) or a single user command"""
-    user_commands: List[str]
-    lean_code: str
-    # for now, only additions to both these fields are allowed
-    # I currently see no reason to
-    grid_changes: Dict[int,int|str] # these are the additions to the grid
-    elimination_changes: Dict[int,Dict[int,Tuple[str,Any]]] # these are additions to eliminations
-    hypotheses_changes: Dict[str, str]
+from typing import Any, Dict, Generator, Iterable, List, Mapping, Tuple
 
 @dataclass
 class State:
     grid: List[int | str | None]
     commands_list: List[str] = field(default_factory=list) # pyright: ignore[reportUnknownVariableType]
     lean_file: str = ''
-    eliminations: Dict[int,Dict[int,Tuple[str,Any]]] = field(default_factory=dict) # pyright: ignore[reportUnknownVariableType]
+    eliminations: Dict[int,Dict[int,Tuple[str,Any] | None]] = field(default_factory=dict) # pyright: ignore[reportUnknownVariableType]
     hypotheses: Dict[str,str] = field(default_factory=dict) # pyright: ignore[reportUnknownVariableType]
     # proof_state is the lean context. proof_state is None if unknown, [] if no goals, has items when there are goals
     proof_state: List[str] | None = field(default=None) # pyright: ignore[reportUnknownVariableType]
 
     def copy(self) -> "State":
         """Create a copy of this state"""
-        return State(self.grid.copy(),self.commands_list.copy(),self.lean_file,deepcopy(self.eliminations),self.hypotheses.copy(),self.proof_state)
+        return State(
+            self.grid.copy(),
+            self.commands_list.copy(),
+            self.lean_file,
+            deepcopy(self.eliminations),
+            self.hypotheses.copy(),
+            self.proof_state.copy() if self.proof_state is not None else None,
+        )
 
-    def add_journal(self, jrnl: "Journal"):
+    def add_journal(self, jrnl: Journal):
         for delta in jrnl:
             self.add_delta(delta)
         self.proof_state = None
@@ -41,16 +39,18 @@ class State:
         for cell, digit in delta.grid_changes.items():
             self.grid[cell] = digit
         for cell, d in delta.elimination_changes.items():
-            if cell not in self.eliminations:
-                self.eliminations[cell] = dict()
             for digit, info in d.items():
-                self.eliminations[cell][digit] = info
+                if info is None:
+                    if cell in self.eliminations:
+                        self.eliminations[cell].pop(digit, None)
+                        if not self.eliminations[cell]:
+                            del self.eliminations[cell]
+                else:
+                    self.eliminations.setdefault(cell, {})[digit] = info
         for name, hyp in delta.hypotheses_changes.items():
-            if name in self.hypotheses:
-                # change hypothesis I guess
-                raise ValueError('not allowing changing the value of a hypothesis yet', name)
+            if hyp is None:
+                self.hypotheses.pop(name, None)
             else:
-                # add hypothesis
                 self.hypotheses[name] = hyp
 
         
@@ -61,12 +61,45 @@ class State:
             raise Exception('proof state is unknown at count_goals')
         return len(self.proof_state)
 
-class Journal:
-    _history: List[Delta] = []
-    protected_steps = 0
+@dataclass
+class Delta:
+    """A committed command or collapsed subproof with reversible state metadata."""
+    user_commands: List[str]
+    lean_code: str
+    grid_changes: Mapping[int,int | str | None]
+    elimination_changes: Mapping[int,Mapping[int,Tuple[str,Any] | None]]
+    hypotheses_changes: Mapping[str, str | None]
+    before_state: State | None = None
 
-    def __init__(self, history: List[Delta] | None):
-        self._history = history or []
+    def inverse(self) -> "Delta":
+        """Return the state-only inverse; proof text and command history are not reversed."""
+        if self.before_state is None:
+            raise ValueError('delta does not contain a state snapshot')
+        return Delta(
+            [],
+            '',
+            {cell: self.before_state.grid[cell] for cell in self.grid_changes},
+            {
+                cell: {
+                    digit: self.before_state.eliminations.get(cell, {}).get(digit)
+                    for digit in changes
+                }
+                for cell, changes in self.elimination_changes.items()
+            },
+            {
+                name: self.before_state.hypotheses.get(name)
+                for name in self.hypotheses_changes
+            },
+            self.before_state.copy(),
+        )
+
+
+class Journal:
+    def __init__(self, history: Iterable[Delta] | None = None, protected_steps: int = 0):
+        self._history = list(history) if history is not None else []
+        if not 0 <= protected_steps <= len(self._history):
+            raise ValueError('protected step count must be within journal history')
+        self.protected_steps = protected_steps
 
     def __iter__(self):
         return iter(self._history)
@@ -77,15 +110,25 @@ class Journal:
     def add(self,delta: Delta):
         self._history.append(delta)
     
-    def pop(self):
+    def pop(self) -> Delta:
         if len(self._history) <= self.protected_steps:
             raise ValueError('Could not pop from journal, steps are protected or list is empty')
-        self._history.pop()
+        return self._history.pop()
 
     def pop_subproof(self, index: int):
+        if not self.protected_steps <= index <= len(self._history):
+            raise ValueError('subproof boundary overlaps protected history or is out of range')
         steps = self._history[index:]
         self._history = self._history[:index]
         return Journal(steps)
+
+    def copy(self) -> Journal:
+        return Journal(deepcopy(self._history), self.protected_steps)
+
+    def truncate(self, index: int) -> None:
+        if not self.protected_steps <= index <= len(self._history):
+            raise ValueError('journal truncation overlaps protected history or is out of range')
+        del self._history[index:]
 
 
     def commands(self) -> Generator[str, None, None]:

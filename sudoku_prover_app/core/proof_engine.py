@@ -1,5 +1,6 @@
 
 from contextlib import contextmanager
+from copy import deepcopy
 from dataclasses import dataclass
 import functools
 import re
@@ -7,7 +8,7 @@ from typing import Any, Callable, Concatenate, Dict, Generator, Iterable, List, 
 
 from sudoku_prover_app.core.argument_parser import parse_args
 from sudoku_prover_app.core.registry import registry
-from sudoku_prover_app.core.types import CommandError, CommandTemplate, ProofGenerator, RunFunc
+from sudoku_prover_app.core.types import CommandError, CommandOutcome, CommandStatus, CommandTemplate, LeanCheckError, LeanCheckResult, ProofGenerator, RunFunc
 from sudoku_prover_app.io.file_exporter import export_file
 from sudoku_prover_app.core.journal import Delta, Journal, State
 
@@ -45,6 +46,24 @@ class CloseSubproofInfo:
     grid_changes: Dict[int,int|str]
     elimination_changes: Dict[int,Dict[int,Tuple[str,Any]]]
     hypotheses_changes: Dict[str,str]
+
+
+@dataclass
+class CommandTransaction:
+    current: State
+    journal: Journal
+    prepared_text: str
+    prepared_grid_changes: Dict[int, int | str]
+    prepared_elimination_changes: Dict[int, Dict[int, Tuple[str, Any]]]
+    prepared_hypotheses_changes: Dict[str, str]
+    proof_level: int
+    place_dot: bool
+    closed_subproofs: List[CloseSubproofInfo]
+    macro_depth: int
+    terminal_prompt: str
+    generating: bool
+    batch_mode: bool
+    generator_advanced: bool = False
 
 
 P = ParamSpec("P")
@@ -112,9 +131,13 @@ class ProofEngine:
         # any lemma or have block increases this by one, also any cases will but with the exception of the center dots
         self.proof_level = 0
         self._place_dot: bool = False
-        self.no_commit_flag: int = 0
-        self.close_subproof: CloseSubproofInfo | None = None
+        self._macro_depth = 0
+        self._closed_subproofs: List[CloseSubproofInfo] = []
         self._batch_mode = False
+        self._invalid_reason: str | None = None
+        self._current_transaction: CommandTransaction | None = None
+        self._setup_state: State | None = None
+        self._setup_journal: Journal | None = None
         # generating is the generator rollback safety flag
         # if it is False, then no changes have been made to the state, we can safely enter another command without issue
         # if it is True, any errors must crash because they have modified the state of the active generator.
@@ -189,6 +212,9 @@ class ProofEngine:
             self.tactic('')
             self.command_internal('intialize constraints')
             self.journal.protected_steps += 1
+
+            self._setup_state = self.current.copy()
+            self._setup_journal = self.journal.copy()
                     
             self._active_gen = self.main()
             result = next(self._active_gen)
@@ -206,7 +232,14 @@ class ProofEngine:
 
     def commit(self,cmd: str, proof_state: List[str] | None):
         """Commit work to the journal and update state"""
-        delta = Delta([cmd],self.prepared_text,self.prepared_grid_changes,self.prepared_elimination_changes,self.prepared_hypotheses_changes)
+        delta = Delta(
+            [cmd],
+            self.prepared_text,
+            self.prepared_grid_changes,
+            self.prepared_elimination_changes,
+            self.prepared_hypotheses_changes,
+            self.current.copy(),
+        )
         self.journal.add(delta)
         self.current.add_delta(delta,proof_state)
         self.prepared_text = ''
@@ -215,10 +248,88 @@ class ProofEngine:
         self.prepared_hypotheses_changes = {}
         self.generating = False
 
-    def command(self,cmd:str):
+    def _capture_command_transaction(self) -> CommandTransaction:
+        return CommandTransaction(
+            self.current.copy(),
+            self.journal.copy(),
+            self.prepared_text,
+            deepcopy(self.prepared_grid_changes),
+            deepcopy(self.prepared_elimination_changes),
+            deepcopy(self.prepared_hypotheses_changes),
+            self.proof_level,
+            self._place_dot,
+            deepcopy(self._closed_subproofs),
+            self._macro_depth,
+            self.terminal_prompt,
+            self.generating,
+            self._batch_mode,
+        )
+
+    def _rollback_command_transaction(self, transaction: CommandTransaction) -> None:
+        self.generating = True
+        self.current = transaction.current.copy()
+        self.journal = transaction.journal.copy()
+        self.prepared_text = transaction.prepared_text
+        self.prepared_grid_changes = deepcopy(transaction.prepared_grid_changes)
+        self.prepared_elimination_changes = deepcopy(transaction.prepared_elimination_changes)
+        self.prepared_hypotheses_changes = deepcopy(transaction.prepared_hypotheses_changes)
+        self.proof_level = transaction.proof_level
+        self._place_dot = transaction.place_dot
+        self._closed_subproofs = deepcopy(transaction.closed_subproofs)
+        self._macro_depth = transaction.macro_depth
+        self.terminal_prompt = transaction.terminal_prompt
+        self._batch_mode = transaction.batch_mode
+
+        if transaction.generator_advanced:
+            if transaction.batch_mode:
+                self._invalid_reason = 'batch command failed; discard and reconstruct the engine'
+            else:
+                try:
+                    self.reconstruct()
+                except Exception as error:
+                    self._invalid_reason = f'command recovery failed: {error}'
+                    raise
+        else:
+            self.generating = transaction.generating
+
+    def command(self, cmd: str) -> str | None:
+        return self.execute_command(cmd).prompt
+
+    def execute_command(self, cmd: str) -> CommandOutcome:
+        """Execute one command as a transaction while retaining the legacy prompt API."""
+        if self._invalid_reason is not None:
+            raise RuntimeError(f'engine is invalid: {self._invalid_reason}')
+
+        transaction = self._capture_command_transaction()
+        self._current_transaction = transaction
+        prior_command_count = len(self.current.commands_list)
+        try:
+            prompt = self._command_impl(cmd)
+        except Exception as error:
+            try:
+                self._rollback_command_transaction(transaction)
+            except Exception as recovery_error:
+                self._invalid_reason = str(recovery_error)
+                error.add_note(f'Engine recovery also failed: {recovery_error}')
+            finally:
+                self._current_transaction = None
+            raise
+        self._current_transaction = None
+
+        command_name = cmd.split(maxsplit=1)[0] if cmd.split() else ''
+        controls = {'save', 'undo', 'list-cmd', 'list-hyp', 'print-state', 'exit'}
+        if len(self.current.commands_list) > prior_command_count:
+            return CommandOutcome(CommandStatus.COMMITTED, prompt)
+        if command_name in controls or not command_name:
+            return CommandOutcome(CommandStatus.CONTROL, prompt)
+
+        self._rollback_command_transaction(transaction)
+        return CommandOutcome(CommandStatus.REJECTED, prompt)
+
+    def _command_impl(self,cmd:str):
         """user input function, given a command, gives it to the active proof generator,
         returns with the next user propmt"""
-        if cmd == '':
+        if not cmd.strip():
             print('no command given, no action taken')
             return
         args = cmd.split(maxsplit=1)
@@ -241,7 +352,7 @@ class ProofEngine:
                 export_file(params_str,self.puzzle,self.journal.export_commands())
                 return
             case 'undo':
-                raise NotImplementedError('undo is not implemented yet')
+                return self.undo()
             case 'list-cmd':
                 print('\n'.join(registry.commands.keys()))
                 return
@@ -265,8 +376,8 @@ class ProofEngine:
         func = entry.func
 
         try:
-            parsed_args = parse_args(self,params_str, entry.arg_type)
-        except Exception as e:
+            parsed_args = parse_args(self,params_str, entry.arguments)
+        except ValueError as e:
             print('error in argument parsing')
             print(type(e), e)
             return
@@ -280,55 +391,52 @@ class ProofEngine:
             return
 
         try:
+            if self._current_transaction is not None:
+                self._current_transaction.generator_advanced = True
             result = self._active_gen.send(proof_gen)
             if isinstance(result, CommandError):
                 raise result
-            self.terminal_prompt = result
+            self.terminal_prompt = cast(str, result)
         except CommandError as e:
             print(e)
             # this is a safe error
             return
-        except Exception:
-            print('non-command-error in command processing or text creation')
-            raise
 
         if self._batch_mode:
             goals = None
         else:
-            try:
-                goals, _ = self.check_current_document()
-            except Exception:
-                print('error in execution')
-                raise
+            check_result = self.check_current_document()
+            goals = check_result.goals
         # this code is good, lets commit it
         self.commit(cmd, goals)
 
-        # collapse any subproofs that need to be collapsed
-        if self.close_subproof is not None:
-            start_delta = self.close_subproof.start_delta
-            pre_subproof_state = self.close_subproof.start_snapshot
-            subproof_grid_changes = self.close_subproof.grid_changes
-            subproof_elimination_changes = self.close_subproof.elimination_changes
-            subproof_hypotheses_changes = self.close_subproof.hypotheses_changes
-
+        while self._closed_subproofs:
+            closed_subproof = self._closed_subproofs.pop(0)
+            start_delta = closed_subproof.start_delta
+            pre_subproof_state = closed_subproof.start_snapshot
             proof = self.journal.pop_subproof(start_delta)
             cmds = list(proof.commands())
             code = proof.lean_code_file()
             proof_state = self.current.proof_state
-            delta = Delta(cmds,code,subproof_grid_changes,subproof_elimination_changes,subproof_hypotheses_changes)
+            delta = Delta(
+                cmds,
+                code,
+                closed_subproof.grid_changes,
+                closed_subproof.elimination_changes,
+                closed_subproof.hypotheses_changes,
+                pre_subproof_state.copy(),
+            )
             self.journal.add(delta)
             self.current = pre_subproof_state
             self.current.add_delta(delta,proof_state)
-
-            self.close_subproof = None
         
         return self.terminal_prompt
 
-    def check_current_document(self) -> Tuple[List[str], List[Dict[str, Any]]]:
+    def check_current_document(self) -> LeanCheckResult:
         """Synchronize the current Lean document and refresh the known goals."""
-        goals, diagnostics = self.repl.check_code(self.current.lean_file + self.prepared_text)
-        self.current.proof_state = goals
-        return goals, diagnostics
+        result = self.repl.check_code(self.current.lean_file + self.prepared_text)
+        self.current.proof_state = result.goals
+        return result
 
     def execute_batch(
         self,
@@ -341,6 +449,7 @@ class ProofEngine:
 
         self._batch_mode = True
         completed = 0
+        command_ranges: List[Tuple[int, int, str, int | None]] = []
         try:
             for item in commands:
                 if isinstance(item, tuple):
@@ -350,23 +459,42 @@ class ProofEngine:
                 if not cmd.strip():
                     continue
 
-                prior_command_count = len(self.current.commands_list)
+                lean_start = self.current.lean_file.count('\n')
                 try:
-                    self.command(cmd)
+                    outcome = self.execute_command(cmd)
                 except Exception as error:
                     if source_name is not None and line_number is not None:
                         error.add_note(f'{source_name}:{line_number} produced this error.')
                     raise
 
-                if len(self.current.commands_list) == prior_command_count:
+                if outcome.status is not CommandStatus.COMMITTED:
                     error = ValueError(f'Command did not execute: {cmd}')
                     if source_name is not None and line_number is not None:
                         error.add_note(f'{source_name}:{line_number} produced this error.')
                     raise error
+                lean_end = self.current.lean_file.count('\n')
+                command_ranges.append((lean_start, lean_end, cmd, line_number))
                 completed += 1
 
             try:
                 self.check_current_document()
+            except LeanCheckError as error:
+                if source_name is not None:
+                    for diagnostic in error.diagnostics:
+                        if diagnostic.start_line is None:
+                            continue
+                        for start, end, command, line_number in command_ranges:
+                            if line_number is not None and start <= diagnostic.start_line <= end:
+                                error.add_note(
+                                    f'{source_name}:{line_number}: Lean diagnostic in "{command}": '
+                                    f'{diagnostic.message}'
+                                )
+                                break
+                    error.add_note(
+                        f'Lean rejected the replayed document from {source_name} '
+                        f'after {completed} commands.'
+                    )
+                raise
             except Exception as error:
                 if source_name is not None:
                     error.add_note(
@@ -374,6 +502,9 @@ class ProofEngine:
                         f'after {completed} commands.'
                     )
                 raise
+        except Exception as error:
+            self._invalid_reason = f'batch replay failed: {error}'
+            raise
         finally:
             self._batch_mode = False
 
@@ -381,8 +512,43 @@ class ProofEngine:
 
     def command_internal(self,cmd:str):
         """internal run prepared and commit, used for setup and such"""
-        goals, _ = self.check_current_document()
-        self.commit(cmd,goals)
+        result = self.check_current_document()
+        self.commit(cmd,result.goals)
+
+    def undo(self) -> str:
+        """Undo the latest user command/subproof and rebuild the active proof flow."""
+        self.journal.pop()
+        self.reconstruct()
+        return self.terminal_prompt
+
+    def reconstruct(self) -> str:
+        """Rebuild proof state and the suspended command flow from committed history."""
+        if self._setup_state is None or self._setup_journal is None:
+            raise RuntimeError('engine setup snapshot is unavailable')
+
+        commands = list(self.journal.export_commands())
+        self.current = self._setup_state.copy()
+        self.journal = self._setup_journal.copy()
+        self._closed_subproofs.clear()
+        self._macro_depth = 0
+        self._batch_mode = False
+        self.proof_level = 0
+        self._place_dot = False
+        self.generating = True
+        self.prepared_text = ''
+        self.prepared_grid_changes = {}
+        self.prepared_elimination_changes = {}
+        self.prepared_hypotheses_changes = {}
+        self.generating = False
+        self._invalid_reason = None
+        self._active_gen = self.main()
+        result = next(self._active_gen)
+        if isinstance(result, CommandError):
+            raise result
+        self.terminal_prompt = result
+        if commands:
+            self.execute_batch(commands)
+        return self.terminal_prompt
 
     def main(self) -> Generator[str|CommandError,ProofGenerator,None]:
         """top level proof"""
@@ -466,8 +632,48 @@ class ProofEngine:
 
 
     @contextmanager
+    def macro_execution(self):
+        self._macro_depth += 1
+        try:
+            yield
+        finally:
+            self._macro_depth -= 1
+
+    def compose_macro(
+        self,
+        command_flow: ProofGenerator,
+        child_commands: Iterable[ProofGenerator],
+    ) -> ProofGenerator:
+        """Drive a command flow with scripted children, yielding only unscripted prompts."""
+        def run() -> ProofGenerator:
+            with self.macro_execution():
+                children = iter(child_commands)
+                try:
+                    prompt = next(command_flow)
+                except StopIteration:
+                    return
+
+                while True:
+                    if isinstance(prompt, CommandError):
+                        child = yield prompt
+                    else:
+                        try:
+                            child = next(children)
+                        except StopIteration:
+                            child = yield prompt
+                    try:
+                        prompt = command_flow.send(child)
+                    except StopIteration:
+                        sentinel = object()
+                        if next(children, sentinel) is not sentinel:
+                            raise RuntimeError('macro supplied more child commands than the proof requested')
+                        return
+
+        return run()
+
+    @contextmanager
     def subproof(self):
-        if self.no_commit_flag > 0:
+        if self._macro_depth > 0:
             # I think this will just store the subproof changes
             # run the subproof commands to get the code
             # and then restore the changes
@@ -497,7 +703,15 @@ class ProofEngine:
             try:
                 yield
             finally:
-                self.close_subproof = CloseSubproofInfo(start_delta,pre_subproof_state,subproof_grid_changes,subproof_elimination_changes,subproof_hypotheses_changes)
+                self._closed_subproofs.append(
+                    CloseSubproofInfo(
+                        start_delta,
+                        pre_subproof_state,
+                        subproof_grid_changes,
+                        subproof_elimination_changes,
+                        subproof_hypotheses_changes,
+                    )
+                )
 
 
     def do_subproof(self, prompt: str) -> ProofGenerator:
