@@ -1,6 +1,7 @@
 """Take an object from Puzzle class and export it to a suko file"""
 
 import hashlib
+import json
 from io import TextIOWrapper
 from pathlib import Path
 from typing import Dict, Iterable
@@ -19,7 +20,7 @@ with open(grammar_file, 'rb') as f:
 
 def write_constraints(f: TextIOWrapper,constraints: Dict[str,str]):
     for name, text in constraints.items():
-        f.write(f'- {name} "{text}"\n')
+        f.write(f'- {name} {json.dumps(text)}\n')
 
 
 
@@ -33,14 +34,14 @@ def export_file(filename: str, puzzle: Puzzle | Template, proof: Iterable[str] |
         if not is_puzzle:
             # template section
             f.write('TEMPLATE\n')
-            f.write(f'lean_source "{puzzle.lean_source}\n"')
-            f.write(f'lean_code {puzzle.lean_code}')
-            f.write(f'finish_proof {puzzle.finish_proof}')
+            f.write(f'lean_source {json.dumps(puzzle.lean_source)}\n')
+            f.write(f'lean_code {json.dumps(puzzle.lean_code)}\n')
+            f.write(f'finish_proof {json.dumps(puzzle.finish_proof)}\n')
         # metadata section
         if puzzle.metadata:
             f.write('METADATA\n')
             for key, value in puzzle.metadata.items():
-                f.write(f'{key} "{value}"\n')
+                f.write(f'{key} {json.dumps(value)}\n')
         # definition section
         f.write('DEFINITION\n')
         if puzzle.cell_count_defined_in_file:
@@ -48,7 +49,7 @@ def export_file(filename: str, puzzle: Puzzle | Template, proof: Iterable[str] |
         if puzzle.cell_layout_defined_in_file:
             f.write(f'cell_layout {puzzle.cell_layout}\n')
         if puzzle.symbols_defined_in_file:
-            f.write(f'symbols "{puzzle.symbols}"\n')
+            f.write(f'symbols {json.dumps(puzzle.symbols)}\n')
         if puzzle.import_constraints:
             f.write(f'imported_constraints\n')
             write_constraints(f,{key: value[0] for key, value in puzzle.import_constraints.items()})
