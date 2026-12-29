@@ -20,11 +20,20 @@ class Puzzle:
     cell_layout: List[Tuple[int,int]]
     symbols: str
     symbols_python: List[Any] = field(init=False)
+
+    # Constraints declared directly in the file in the constraints section
+    # name is paired with the value of some actual lean code
     puzzle_level_constraints: Dict[str,str]
-    # import constraints are keyed by the name, value[0] is the suko file name it imports from, value[1] is the lean code
+    
+    # these are actually the constraint name keying the (file name, lean code)
     import_constraints: Dict[str,Tuple[str,str]]
+
+    # The flattened constraints obtained from the import templates qualified. A constraint from base looks like base.row1
+    # does not contain any top level constraints
     imported_constraints: Dict[str,str]
+    
     # pythonized_constraints: Dict[str,Tuple[str,Any]] = field(init=False)
+
     lean_imports: List[str]
     cell_count_defined_in_file: bool
     cell_layout_defined_in_file: bool
@@ -70,14 +79,23 @@ class Puzzle:
         return definition
     
     def top_level_constraints(self) -> Generator[Tuple[str,str],None,None]:
+        """Yield Lean structure fields declared directly by this puzzle.
+
+        This includes imported template fields such as
+        `base: NormalSudoku f` and local constraints such as `given0: f 0 = 3`.
+        """
         yield from ((name, lean_code) for name, (_, lean_code) in self.import_constraints.items())
         yield from self.puzzle_level_constraints.items()
     
     def qualified_constraints(self) -> Generator[Tuple[str,str],None,None]:
+        """Yield individual constraint names and Lean expressions.
+
+        Imported constraints are qualified with their alias, as in
+        `base.row1: UniqueSet f {...}`. Local constraints are returned directly,
+        as in `given0: f 0 = 3`. Aggregate import fields such as `base` are excluded.
+        """
         for constraint_dict in [self.imported_constraints, self.puzzle_level_constraints]:
             yield from constraint_dict.items()
-                
-
 
 
 @dataclass
