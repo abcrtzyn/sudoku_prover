@@ -49,7 +49,7 @@ def export_file(filename: str, puzzle: Puzzle | Template, proof: Iterable[str] |
         if puzzle.cell_layout_defined_in_file:
             f.write(f'cell_layout {puzzle.cell_layout}\n')
         if puzzle.symbols_defined_in_file:
-            f.write(f'symbols {json.dumps(puzzle.symbols)}\n')
+            f.write(f'symbols {json.dumps(puzzle.symbols_str)}\n')
         if puzzle.import_constraints:
             f.write(f'imported_constraints\n')
             write_constraints(f,{key: value[0] for key, value in puzzle.import_constraints.items()})

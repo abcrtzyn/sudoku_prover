@@ -169,8 +169,8 @@ class PuzzleInterpreter(Interpreter): # pyright: ignore[reportMissingTypeArgumen
             self._add_cell_count(puzzle.cell_count) 
         if puzzle.cell_layout is not None:
             self._add_cell_layout(puzzle.cell_layout)
-        if puzzle.symbols is not None:
-            self._add_symbols(puzzle.symbols)
+        if puzzle.symbols_str is not None:
+            self._add_symbols(puzzle.symbols_str)
         
         self._add_lean_imports(puzzle.lean_imports)
 

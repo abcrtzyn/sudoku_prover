@@ -1,7 +1,7 @@
 
 
 from dataclasses import dataclass, field, replace
-from typing import Any, Dict, Generator, List, Tuple
+from typing import Dict, Generator, List, Tuple
 
 from sudoku_prover_app.core.constraint_registry import (
     Constraint,
@@ -11,7 +11,7 @@ from sudoku_prover_app.core.constraint_registry import (
 
 # these tell python exactly what and in what order the symbols are
 # very important
-SYMBOLS_DICT: Dict[str,List[Any]] = {
+SYMBOLS_DICT: Dict[str,List[int|str]] = {
     'Symbols4': [1,2,3,4],
     'SymbolsABCD': ['A','B','C','D'],
     'Symbols9': [1,2,3,4,5,6,7,8,9]
@@ -23,8 +23,8 @@ class Puzzle:
     metadata: Dict[str,str]
     cell_count: int
     cell_layout: List[Tuple[int,int]]
-    symbols: str
-    symbols_python: List[Any] = field(init=False)
+    symbols_str: str
+    symbols: List[int|str] = field(init=False)
 
     # Constraints declared directly in the file in the constraints section
     # name is paired with the value of some actual lean code
@@ -49,9 +49,9 @@ class Puzzle:
         # This runs immediately after __init__
 
         # go find the symbols definition
-        if self.symbols not in SYMBOLS_DICT:
-            raise ValueError(f'No python implementation of {self.symbols}')
-        self.symbols_python = SYMBOLS_DICT[self.symbols]
+        if self.symbols_str not in SYMBOLS_DICT:
+            raise ValueError(f'No python implementation of {self.symbols_str}')
+        self.symbols = SYMBOLS_DICT[self.symbols_str]
 
         self.constraints_by_kind = {}
         self.constraints_by_name = {}
@@ -62,8 +62,8 @@ class Puzzle:
 
 
     def generate_lean_structure(self) -> str:
-        definition = f"structure Puzzle (f: Nat -> {self.symbols}) where\n"
-        definition += f"  outside_grid: ∀ x, x ≥ {self.cell_count} -> f x = {self.symbols_python[0]}\n"
+        definition = f"structure Puzzle (f: Nat -> {self.symbols_str}) where\n"
+        definition += f"  outside_grid: ∀ x, x ≥ {self.cell_count} -> f x = {self.symbols[0]}\n"
         
         for constraint in self.top_level_constraint_instances():
             definition += f"  {constraint.name}: {constraint.lean_code}\n"
@@ -125,7 +125,7 @@ class Template:
     finish_proof: str
     cell_count: int | None
     cell_layout: List[Tuple[int,int]] | None
-    symbols: str | None
+    symbols_str: str | None
     puzzle_level_constraints: Dict[str,str]
     import_constraints: Dict[str,Tuple[str,str,str|None]]
     imported_constraints: Dict[str,str]

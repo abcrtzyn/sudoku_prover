@@ -44,13 +44,13 @@ def _parse_value(engine: 'ProofEngine', value: str, arg_type: str) -> Any:
                 raise ValueError(f'cell {cell} out of range')
             return cell
         case 'symbol':
-            if value in engine.puzzle.symbols_python:
+            if value in engine.puzzle.symbols:
                 return value
             try:
                 numeric_value = int(value)
             except ValueError:
                 numeric_value = None
-            if numeric_value in engine.puzzle.symbols_python:
+            if numeric_value in engine.puzzle.symbols:
                 return numeric_value
             raise ValueError(f'symbol {value} not in symbols')
         case 'term' | 'line':

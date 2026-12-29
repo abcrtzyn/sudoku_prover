@@ -58,14 +58,14 @@ class Given(Constraint):
         digit = self.data.digit
         if not 0 <= cell < engine.puzzle.cell_count:
             raise ValueError(f'Given cell {cell} is outside the puzzle grid')
-        if digit not in engine.puzzle.symbols_python:
-            raise ValueError(f'Could not unify {digit} with anything in {engine.puzzle.symbols_python}')
+        if digit not in engine.puzzle.symbols:
+            raise ValueError(f'Could not unify {digit} with anything in {engine.puzzle.symbols}')
         if cell in engine.prepared_grid_changes:
             if engine.prepared_grid_changes[cell] != digit:
                 raise ValueError(f'Conflicting givens for cell {cell}')
             return
         engine.tactic(
-            f"lemma c{cell} {{f: Nat -> {engine.puzzle.symbols}}} "
+            f"lemma c{cell} {{f: Nat -> {engine.puzzle.symbols_str}}} "
             f"(P: Puzzle f): f {cell} = {digit} := {self.proof_reference}"
         )
         engine.prepared_grid_changes[cell] = digit
@@ -109,6 +109,11 @@ class UniqueSet(Constraint):
             order,
         )
 
+    def initialize(self, engine: ProofEngine) -> None:
+        # for each cell in the region
+        # if it has a digit, eliminate it from every other cell in the region
+        region_eliminate(engine, cell, digit)
+
     def finish(self, engine: ProofEngine) -> None:
         engine.tactic('apply injOn_by_card; decide')
 
@@ -143,7 +148,7 @@ def have(engine: ProofEngine, name: str, goal: str):
     def run() -> ProofGenerator:
         # if it is a top level goal, need to start a new lemma, otherwise do a have statement
         if engine.proof_level == 0:
-            engine.tactic(f"lemma {name} {{f: Nat -> {engine.puzzle.symbols}}} (P: Puzzle f): {goal} := by")
+            engine.tactic(f"lemma {name} {{f: Nat -> {engine.puzzle.symbols_str}}} (P: Puzzle f): {goal} := by")
         else:
             engine.tactic(f"have {name}: {goal} := by")
         with engine.indent():
@@ -182,7 +187,7 @@ def cell_cases(engine: ProofEngine, cell: int):
         
         with engine.indent():
             # we know the order of these cases, it's exactly the order of the symbols
-            for digit in engine.puzzle.symbols_python:
+            for digit in engine.puzzle.symbols:
                 engine.place_dot()
                 if cell in engine.current.eliminations and digit in engine.current.eliminations[cell]:
                     generate_elimination_proof(engine,cell,digit,'h')
@@ -239,7 +244,7 @@ def cell_cases(engine: ProofEngine, cell: int):
 # #                 raise ValueError(f'Can not do support_cases on region {region}')
 # #             cells = engine.puzzle.pythonized_constraints[region][1]
 
-# #             if len(cells) != len(engine.puzzle.symbols_python):
+# #             if len(cells) != len(engine.puzzle.symbols):
 # #                 raise ValueError("can't do surjective logic on a unique set that isn't the same size as symbols")
 # #             qualified_region_name = f'(region_full_locked_set H.{region})'
 # #         else:
@@ -289,7 +294,7 @@ def naked_single(engine: ProofEngine,cell: int):
     elims = engine.current.eliminations[cell]
         
     not_eliminated = None
-    for digit in engine.puzzle.symbols_python:
+    for digit in engine.puzzle.symbols:
         if digit in elims:
             continue
         # not eliminated

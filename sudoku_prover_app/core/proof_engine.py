@@ -171,7 +171,7 @@ class ProofEngine:
             # imports
             import_text = ''
             for imp in ['Mathlib.Tactic.IntervalCases','SudokuProverLogic.Basic',
-                        f'SudokuProverLogic.{self.puzzle.symbols}','SudokuProverLogic.Tactics'] + self.puzzle.lean_imports:
+                        f'SudokuProverLogic.{self.puzzle.symbols_str}','SudokuProverLogic.Tactics'] + self.puzzle.lean_imports:
                 import_text += f'import {imp}\n'
             
             self.tactic(import_text)
@@ -783,17 +783,17 @@ class ProofEngine:
         yield validate
 
         def run() -> None:
-            self.tactic(f'theorem SolvePuzzle {{S : Set (Nat → {self.puzzle.symbols})}} (H : ∀ f, f ∈ S ↔ Puzzle f): ∃! (g: Nat -> {self.puzzle.symbols}), g ∈ S := by')
+            self.tactic(f'theorem SolvePuzzle {{S : Set (Nat → {self.puzzle.symbols_str})}} (H : ∀ f, f ∈ S ↔ Puzzle f): ∃! (g: Nat -> {self.puzzle.symbols_str}), g ∈ S := by')
             self.proof_level += 1
 
             # create the function g and use it
             # using the digits proved to create the function
             self.tactic(
-f"""let digits: Array {self.puzzle.symbols} := #{str(grid).replace("'","")}
+f"""let digits: Array {self.puzzle.symbols_str} := #{str(grid).replace("'","")}
 -- for use later, say how long it is
 have len: digits.size = {len(grid)} := by decide
 -- define the function g and use it
-let g : Nat → {self.puzzle.symbols} := fun x => digits[x]? |>.getD {self.puzzle.symbols_python[0]}
+let g : Nat → {self.puzzle.symbols_str} := fun x => digits[x]? |>.getD {self.puzzle.symbols[0]}
 use g
 constructor -- splits into testing constraints and uniqueness
 · simp only
