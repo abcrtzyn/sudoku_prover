@@ -8,7 +8,7 @@ from typing import Any, Callable, Concatenate, Dict, Generator, Iterable, List, 
 
 from sudoku_prover_app.core.argument_parser import parse_args
 from sudoku_prover_app.core.registry import registry
-from sudoku_prover_app.core.types import CommandError, CommandOutcome, CommandStatus, CommandTemplate, LeanCheckError, LeanCheckResult, ProofGenerator, RunFunc
+from sudoku_prover_app.core.core_types import CommandError, CommandOutcome, CommandStatus, CommandTemplate, LeanCheckError, LeanCheckResult, ProofGenerator, RunFunc
 from sudoku_prover_app.io.file_exporter import export_file
 from sudoku_prover_app.core.journal import Delta, Journal, State
 
@@ -121,16 +121,23 @@ class ProofEngine:
         self.close()
 
     def __init__(self, puzzle: Puzzle):
-        self.repl = LeanLspRepl(REPO_ROOT) # pyright: ignore[reportArgumentType]
+        # the repl object, what we send the proof text to to check it
+        self.repl = LeanLspRepl(REPO_ROOT)
+        # the puzzle information, provided from file
         self.puzzle = puzzle
+        # the active proof pointer of sorts
         self._active_gen: ProofGenerator
+        # what we are using as the terminal prompt to the user
         self.terminal_prompt: str
+        # the Journal that keeps track of all the proof steps completed and such
         self.journal: Journal = Journal(None)
-        # this keeps track of what level of proof we are on, it also determines how much indent there is
-        # indent is 2*proof_level
+        # proof level keeps track of what level of proof we are on. the indent is related by 2*proof_level
         # any lemma or have block increases this by one, also any cases will but with the exception of the center dots
         self.proof_level = 0
+        # whether the next bit of proof should place a dot (if we are in cases basically)
         self._place_dot: bool = False
+
+        # NEW THINGS HERE, check these
         self._macro_depth = 0
         self._closed_subproofs: List[CloseSubproofInfo] = []
         self._batch_mode = False
@@ -138,6 +145,7 @@ class ProofEngine:
         self._current_transaction: CommandTransaction | None = None
         self._setup_state: State | None = None
         self._setup_journal: Journal | None = None
+
         # generating is the generator rollback safety flag
         # if it is False, then no changes have been made to the state, we can safely enter another command without issue
         # if it is True, any errors must crash because they have modified the state of the active generator.
@@ -145,6 +153,8 @@ class ProofEngine:
         # eventually it can be possible to rollback using undo reconstruct logic
         # also see command_flow
         self.generating: bool = True
+
+        # set the prepared variables to none, this should be a function, clear delta function maybe
         self.prepared_text = ''
         self.prepared_grid_changes = {}
         self.prepared_elimination_changes = {}
@@ -242,10 +252,12 @@ class ProofEngine:
         )
         self.journal.add(delta)
         self.current.add_delta(delta,proof_state)
+        # clear the prepared stuff
         self.prepared_text = ''
         self.prepared_grid_changes = {}
         self.prepared_elimination_changes = {}
         self.prepared_hypotheses_changes = {}
+        # we are no longer generating
         self.generating = False
 
     def _capture_command_transaction(self) -> CommandTransaction:

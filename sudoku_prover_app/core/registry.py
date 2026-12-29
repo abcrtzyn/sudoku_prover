@@ -5,7 +5,7 @@ from inspect import Parameter, signature
 from typing import Callable, Concatenate, Dict, Iterable, List, TYPE_CHECKING
 
 from sudoku_prover_app.core.argument_parser import ArgumentSpec, IMPLEMENTED_TYPES
-from sudoku_prover_app.core.types import ProofGenerator
+from sudoku_prover_app.core.core_types import ProofGenerator
 
 if TYPE_CHECKING:
     from sudoku_prover_app.core.proof_engine import ProofEngine

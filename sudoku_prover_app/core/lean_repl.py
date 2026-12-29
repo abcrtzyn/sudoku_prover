@@ -1,8 +1,9 @@
 import os
+from pathlib import Path
 import tempfile
 from typing import Any, Dict, List, cast
 import leanclient as lc  # pyright: ignore[reportMissingTypeStubs]
-from sudoku_prover_app.core.types import LeanCheckError, LeanCheckResult, LeanDiagnostic
+from sudoku_prover_app.core.core_types import LeanCheckError, LeanCheckResult, LeanDiagnostic
 
 # temp dir from the lean project path
 TEMP_DIR = ".lean_temp"
@@ -34,7 +35,7 @@ def clear_temp_file(project_root: str, file_path: str):
 
 
 class LeanLspRepl:
-    def __init__(self, project_path: str):
+    def __init__(self, project_path: Path | str):
         self.project_path = project_path
         self.file_path = None
 
@@ -79,6 +80,7 @@ class LeanLspRepl:
 
     def check_code(self, full_text: str) -> LeanCheckResult:
         """Check a document and return goals and diagnostics, raising typed Lean errors."""
+        # send the full text to the server
         self.sfc.update_file_content(full_text)
         
         line_num = full_text.count('\n')
@@ -93,7 +95,7 @@ class LeanLspRepl:
         # Check diagnostics (errors)
         diagnostics = self.sfc.get_diagnostics()
         diags = cast(List[Dict[str,Any]],diagnostics.diagnostics) # pyright: ignore[reportUnknownMemberType]
-        #print(diagnostics)
+        
         real_diags: List[LeanDiagnostic] = []
         errors: List[LeanDiagnostic] = []
         for diag in diags: # pyright: ignore[reportUnknownVariableType]
@@ -128,8 +130,11 @@ def main():
             if cmd == "undo":
                 if len(history) > 2:
                     history.pop()
+            else:
+                history.append(cmd)
+            
 
-            repl.check_code('\n'.join(history))
+            print(repl.check_code('\n'.join(history) + '\n'))
 
 
 

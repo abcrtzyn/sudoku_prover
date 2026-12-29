@@ -5,7 +5,7 @@ from typing import Any, List, cast
 from sudoku_prover_app.core.journal import Journal, State
 from sudoku_prover_app.core.proof_engine import ProofEngine
 from sudoku_prover_app.tactics import basic_tactics
-from sudoku_prover_app.core.types import LeanCheckError, LeanCheckResult, LeanDiagnostic
+from sudoku_prover_app.core.core_types import LeanCheckError, LeanCheckResult, LeanDiagnostic
 
 
 class FakeLeanRepl:

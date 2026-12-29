@@ -1,11 +1,13 @@
 
-from sudoku_prover_app.core.types import LeanCheckResult
+from pathlib import Path
+
+from sudoku_prover_app.core.core_types import LeanCheckResult
 
 
 
 
 class LeanLspRepl:
-    def __init__(self, project_path: str):
+    def __init__(self, project_path: Path | str):
         pass
     def open(self):
         return self
