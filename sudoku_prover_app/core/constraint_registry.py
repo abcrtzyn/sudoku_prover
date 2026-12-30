@@ -19,6 +19,7 @@ class ConstraintProtocol(Protocol):
 
 @dataclass(frozen=True)
 class Constraint(ConstraintProtocol,ABC):
+    kind: ClassVar[str]
     # hypothesis: str
     lean_code: str
 
@@ -58,6 +59,8 @@ class ConstraintRegistry:
             if kind in self.constraint_types:
                 raise ValueError(f'constraint type {kind} is already registered')
             self.constraint_types[kind] = constraint_class
+
+            constraint_class.kind = kind
 
             return constraint_class
 

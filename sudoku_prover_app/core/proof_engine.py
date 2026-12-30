@@ -1,4 +1,5 @@
 
+from collections import defaultdict
 from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass
@@ -160,7 +161,7 @@ class ProofEngine:
         # set the prepared variables to none, this should be a function, clear delta function maybe
         self.prepared_text = ''
         self.prepared_grid_changes = {}
-        self.prepared_elimination_changes = {}
+        self.prepared_elimination_changes = defaultdict(dict)
         self.prepared_hypotheses_changes = {}
 
     def setup(self):
@@ -244,7 +245,7 @@ class ProofEngine:
         # clear the prepared stuff
         self.prepared_text = ''
         self.prepared_grid_changes = {}
-        self.prepared_elimination_changes = {}
+        self.prepared_elimination_changes = defaultdict(dict)
         self.prepared_hypotheses_changes = {}
         # we are no longer generating
         self.generating = False
@@ -537,7 +538,7 @@ class ProofEngine:
         self.generating = True
         self.prepared_text = ''
         self.prepared_grid_changes = {}
-        self.prepared_elimination_changes = {}
+        self.prepared_elimination_changes = defaultdict(dict)
         self.prepared_hypotheses_changes = {}
         self.generating = False
         self._invalid_reason = None
@@ -681,7 +682,7 @@ class ProofEngine:
             subproof_elimination_changes = self.prepared_elimination_changes
             subproof_hypotheses_changes = self.prepared_hypotheses_changes
             self.prepared_grid_changes = {}
-            self.prepared_elimination_changes = {}
+            self.prepared_elimination_changes = defaultdict(dict)
             self.prepared_hypotheses_changes = {}
             try:
                 yield
@@ -698,7 +699,7 @@ class ProofEngine:
             subproof_elimination_changes = self.prepared_elimination_changes
             subproof_hypotheses_changes = self.prepared_hypotheses_changes
             self.prepared_grid_changes = {}
-            self.prepared_elimination_changes = {}
+            self.prepared_elimination_changes = defaultdict(dict)
             self.prepared_hypotheses_changes = {}
             try:
                 yield

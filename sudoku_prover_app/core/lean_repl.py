@@ -113,6 +113,9 @@ class LeanLspRepl:
                 errors.append(diagnostic)
 
         if errors:
+            print('========')
+            print(full_text)
+            print('========')
             raise LeanCheckError(errors)
 
         return LeanCheckResult(goals, real_diags)

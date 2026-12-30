@@ -72,6 +72,16 @@ class UniqueSet(Constraint):
         engine.prepared_hypotheses_changes[hyp_name] = self
 
         # TODO add region eliminate for all given digits in the grid
+        for h, constraint in engine.puzzle.qualified_constraints():
+            if constraint.kind != 'Given':
+                continue
+            assert isinstance(constraint,GivenDigit)
+            if constraint.cell in self.cells:
+                # every other cell in the region gets eliminated
+                for rcell in self.cells:
+                    if constraint.cell != rcell:
+                        engine.prepared_elimination_changes[rcell][constraint.digit] = ('digit_in_region',(f'P.{hyp_name}',f'P.{h}'))
+
 
     def finish(self, engine: ProofEngine) -> None:
         engine.tactic('apply injOn_by_card; decide')
@@ -88,7 +98,7 @@ def generate_elimination_proof(engine: ProofEngine,cell: int, digit: int | str, 
         elim = engine.current.eliminations[cell][digit]
         assert elim is not None, "elimitation is none after explicilty checking that it exists"
         if elim[0] == 'digit_in_region':
-            proof = f'exact digit_in_region {hypothesis} P.{elim[1][1]} ({elim[1][2]} P)'
+            proof = f'exact digit_in_region {hypothesis} {elim[1][0]} {elim[1][1]}'
         else:
             print('unknown elimination reason',elim[0])
             exit(4)
@@ -129,7 +139,16 @@ def fill(engine: ProofEngine, cell: int, digit: int):
     def run() -> ProofGenerator:
         # set up what changes will occur after the subproof
         engine.prepared_grid_changes[cell] = digit
-        region_eliminate(engine,cell,digit)
+        # run eliminations for any UniqueSet and LockedSet
+        for h, constraint in engine.current.hypotheses.items():
+            if not (constraint.kind == 'UniqueSet' or constraint.kind == 'LockedSet'):
+                continue
+            assert isinstance(constraint,UniqueSet) # or isinstance(constraint,LockedSet)
+            if cell in constraint.cells:
+                # every other cell in the region gets eliminated
+                for rcell in constraint.cells:
+                    if cell != rcell:
+                        engine.prepared_elimination_changes[rcell][digit] = ('digit_in_region',(f'P.{h}',f'(c{cell} P)'))
 
         yield from have(engine,f'c{cell}', f'f {cell} = {digit}')
         
@@ -284,7 +303,7 @@ def eliminate_digit_in_region(engine: ProofEngine,cell: int, region_hyp: str):
 
     def validate():
         # make sure the cell is in the region, make sure the region_hyp is a region hyp
-        hyp = engine.current.get_hypothesis(region_hyp)
+        hyp = engine.current.hypotheses.get(region_hyp)
         if hyp is None:
             raise ValueError(f'No such hypothesis {region_hyp}')
         if hyp.kind not in {'UniqueSet', 'LockedSet'}:
@@ -295,14 +314,13 @@ def eliminate_digit_in_region(engine: ProofEngine,cell: int, region_hyp: str):
     yield validate
 
     
-    
-    
     def run() -> None:
-        hyp = engine.current.get_hypothesis(region_hyp)
+        hyp = engine.current.hypotheses.get(region_hyp)
         if hyp is None:
             raise ValueError(f'No such hypothesis {region_hyp}')
 
         print(hyp.lean_code)
+        raise NotImplementedError('eliminate digit in region is not implemented')
 
         return
     
@@ -310,26 +328,26 @@ def eliminate_digit_in_region(engine: ProofEngine,cell: int, region_hyp: str):
 
 
 
-def region_eliminate(engine: ProofEngine, cell: int,digit: int|str):
-    """Stage region-based eliminations for every other cell in each containing unique region."""
-    regions = {
-        constraint.name: constraint
-        for constraint in engine.puzzle.constraints_by_kind.get('UniqueSet', [])
-    }
-    regions.update({
-        constraint.name: constraint
-        for constraint in engine.current.hypotheses.get('UniqueSet', [])
-    })
+# def region_eliminate(engine: ProofEngine, cell: int,digit: int|str,hypothesis_reference: str):
+#     """Stage region-based eliminations for every other cell in each containing unique region."""
+#     regions = {
+#         constraint.name: constraint
+#         for constraint in engine.puzzle.constraints_by_kind.get('UniqueSet', [])
+#     }
+#     regions.update({
+#         constraint.name: constraint
+#         for constraint in engine.current.hypotheses.get('UniqueSet', [])
+#     })
 
-    for constraint in regions.values():
-        if not isinstance(constraint, UniqueSet) or not isinstance(constraint.data, UniqueSetData):
-            raise TypeError(f'UniqueSet constraint {constraint.name} has invalid parsed data')
-        if cell not in constraint.data.cells:
-            continue
-        for region_cell in constraint.data.cells:
-            if region_cell == cell:
-                continue
-            engine.prepared_elimination_changes.setdefault(region_cell, {})[digit] = (
-                'digit_in_region',
-                (cell, constraint.name, f'c{cell}'),
-            )
+#     for constraint in regions.values():
+#         if not isinstance(constraint, UniqueSet) or not isinstance(constraint.data, UniqueSetData):
+#             raise TypeError(f'UniqueSet constraint {constraint.name} has invalid parsed data')
+#         if cell not in constraint.data.cells:
+#             continue
+#         for region_cell in constraint.data.cells:
+#             if region_cell == cell:
+#                 continue
+#             engine.prepared_elimination_changes.setdefault(region_cell, {})[digit] = (
+#                 'digit_in_region',
+#                 (cell, constraint.name, hypothesis_reference),
+#             )
