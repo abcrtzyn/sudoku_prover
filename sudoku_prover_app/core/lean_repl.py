@@ -10,7 +10,7 @@ TEMP_DIR = ".lean_temp"
 
 
 
-def get_temp_file(project_root: str):
+def get_temp_file(project_root: Path | str):
     """Creates a tempfile at [projoct_root]/[TEMP_DIR] and returns the relative path from cwd"""
     temp_dir = os.path.join(project_root, TEMP_DIR)
     os.makedirs(temp_dir, exist_ok=True)
@@ -20,7 +20,7 @@ def get_temp_file(project_root: str):
     return path
 
 
-def clear_temp_file(project_root: str, file_path: str):
+def clear_temp_file(project_root: Path | str, file_path: Path | str):
     """Removes the tempfile given by file_path, then tries to remove the temp dir if there are no other files in the temp dir"""
     if os.path.exists(file_path):
         os.remove(file_path)
@@ -59,7 +59,7 @@ class LeanLspRepl:
     def open(self):
         """Create a temp file to work in"""
         self.file_path = get_temp_file(self.project_path)
-        self._client = lc.LeanLSPClient(self.project_path)
+        self._client = lc.LeanLSPClient(self.project_path) # pyright: ignore[reportArgumentType]
         self._sfc = self.client.create_file_client(os.path.relpath(self.file_path, self.project_path))
         self.sfc.open_file()
         return self
