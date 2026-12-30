@@ -27,43 +27,19 @@ class GivenDigit(Constraint):
 
         return cls(lean_code, cell, digit)
 
-    def initialize(self, engine: ProofEngine) -> None:
-        raise NotImplementedError('given digit initialize not implemented')
-
-    # def initialize(self, engine: ProofEngine) -> None:
-    #     if not isinstance(self.data, GivenData):
-    #         raise TypeError(f'Given constraint {self.name} has invalid parsed data')
-    #     cell = self.data.cell
-    #     digit = self.data.digit
-    #     if not 0 <= cell < engine.puzzle.cell_count:
-    #         raise ValueError(f'Given cell {cell} is outside the puzzle grid')
-    #     if digit not in engine.puzzle.symbols:
-    #         raise ValueError(f'Could not unify {digit} with anything in {engine.puzzle.symbols}')
-    #     if cell in engine.prepared_grid_changes:
-    #         if engine.prepared_grid_changes[cell] != digit:
-    #             raise ValueError(f'Conflicting givens for cell {cell}')
-    #         return
-    #     engine.tactic(
-    #         f"lemma c{cell} {{f: Nat -> {engine.puzzle.symbols_str}}} "
-    #         f"(P: Puzzle f): f {cell} = {digit} := {self.proof_reference}"
-    #     )
-    #     engine.prepared_grid_changes[cell] = digit
-
-
-    ### for name, constraint in self.puzzle.qualified_constraints():
-    # check if it is a given cell
-    # if mat := re.match(r'f\s+(\d+)\s*=\s*(\w+)',constraint):
-    #     # given digit constraint
-    #     cell = int(mat.group(1))
-    #     symbol = mat.group(2)
-    #     if symbol.isnumeric():
-    #         symbol = int(symbol)
-    #     if symbol not in self.puzzle.symbols_python:
-    #         raise ValueError(f'Could not unify {symbol} with anything in {self.puzzle.symbols_python}')
+    def initialize(self, engine: ProofEngine, hyp_name: str) -> None:
+        if not 0 <= self.cell < engine.puzzle.cell_count:
+            raise ValueError(f'Given cell {self.cell} is outside the puzzle grid')
+        if self.digit not in engine.puzzle.symbols:
+            raise ValueError(f'Could not unify {self.digit} with anything in {engine.puzzle.symbols}')
+        if self.cell in engine.prepared_grid_changes:
+            if engine.prepared_grid_changes[self.cell] != self.digit:
+                raise ValueError(f'Conflicting givens for cell {self.cell}')
+            return
         
-    #     self.tactic(f"lemma c{cell} {{f: Nat -> {self.puzzle.symbols}}} (P: Puzzle f): f {cell} = {symbol} := P.{name}")
-    #     self.prepared_grid_changes[cell] = symbol
-
+        engine.tactic(f"lemma c{self.cell} {{f: Nat -> {engine.puzzle.symbols_str}}} (P: Puzzle f): f {self.cell} = {self.digit} := P.{hyp_name}")
+        engine.prepared_grid_changes[self.cell] = self.digit
+        
 
     def finish(self, engine: ProofEngine) -> None:
         engine.tactic('decide')
@@ -92,13 +68,10 @@ class UniqueSet(Constraint):
         
         return cls(lean_code, cells)
 
-    def initialize(self, engine: ProofEngine) -> None:
-        raise NotImplementedError('given digit initialize not implemented')
+    def initialize(self, engine: ProofEngine, hyp_name: str) -> None:
+        engine.prepared_hypotheses_changes[hyp_name] = self
 
-    # def initialize(self, engine: ProofEngine) -> None:
-    #     # for each cell in the region
-    #     # if it has a digit, eliminate it from every other cell in the region
-    #     region_eliminate(engine, cell, digit)
+        # TODO add region eliminate for all given digits in the grid
 
     def finish(self, engine: ProofEngine) -> None:
         engine.tactic('apply injOn_by_card; decide')

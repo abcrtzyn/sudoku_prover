@@ -204,9 +204,7 @@ class ProofEngine:
             # or make the user do the initial elimination steps?
             
             for hyp_name, constraint in self.puzzle.qualified_constraints():
-                constraint.initialize(self)
-
-                self.prepared_hypotheses_changes[hyp_name] = constraint
+                constraint.initialize(self, hyp_name)
             
 
             # get a new line in there for spacing reasons
@@ -359,8 +357,8 @@ class ProofEngine:
                     print('\n'.join(command_registry.commands.keys()))
                     return
                 case 'list-hyp':
-                    for constraint in self.current.iter_hypotheses():
-                        print(constraint.name,': ',constraint.lean_code,sep='')
+                    for name, constraint in self.current.hypotheses.items():
+                        print(name,': ',constraint.lean_code,sep='')
                     return
                 case 'print-state':
                     print(self.current)

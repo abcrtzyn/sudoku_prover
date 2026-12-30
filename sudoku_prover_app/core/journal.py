@@ -14,7 +14,7 @@ class State:
     commands_list: List[str] = field(default_factory=list) # pyright: ignore[reportUnknownVariableType]
     lean_file: str = ''
     eliminations: Dict[int,Dict[int | str,Tuple[str,Any] | None]] = field(default_factory=dict) # pyright: ignore[reportUnknownVariableType]
-    hypotheses: Dict[str,List[Constraint]] = field(default_factory=dict) # pyright: ignore[reportUnknownVariableType]
+    hypotheses: Dict[str,Constraint] = field(default_factory=dict) # pyright: ignore[reportUnknownVariableType]
     # proof_state is the lean context. proof_state is None if unknown, [] if no goals, has items when there are goals
     proof_state: List[str] | None = field(default=None) # pyright: ignore[reportUnknownVariableType]
 
@@ -49,36 +49,13 @@ class State:
                             del self.eliminations[cell]
                 else:
                     self.eliminations.setdefault(cell, {})[digit] = info
-        for name, hyp in delta.hypotheses_changes.items():
-            self.remove_hypothesis(name)
-            if hyp is not None:
-                group = self.hypotheses.setdefault(hyp.kind, [])
-                group.append(hyp)
-                group.sort(key=lambda constraint: constraint.order)
+        for name, constraint in delta.hypotheses_changes.items():
+            if constraint is None:
+                del self.hypotheses[name]
+            else:
+                self.hypotheses[name] = constraint
 
-        
         self.proof_state = proof_state
-
-    def get_hypothesis(self, name: str) -> Constraint | None:
-        for constraints in self.hypotheses.values():
-            for constraint in constraints:
-                if constraint.name == name:
-                    return constraint
-        return None
-
-    def remove_hypothesis(self, name: str) -> Constraint | None:
-        for kind, constraints in self.hypotheses.items():
-            for index, constraint in enumerate(constraints):
-                if constraint.name == name:
-                    del constraints[index]
-                    if not constraints:
-                        del self.hypotheses[kind]
-                    return constraint
-        return None
-
-    def iter_hypotheses(self) -> Generator[Constraint, None, None]:
-        for constraints in self.hypotheses.values():
-            yield from constraints
 
     def count_goals(self):
         if self.proof_state is None:
@@ -111,7 +88,7 @@ class Delta:
                 for cell, changes in self.elimination_changes.items()
             },
             {
-                name: self.before_state.get_hypothesis(name)
+                name: self.before_state.hypotheses.get(name)
                 for name in self.hypotheses_changes
             },
             self.before_state.copy(),
