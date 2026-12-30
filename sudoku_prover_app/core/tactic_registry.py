@@ -1,4 +1,4 @@
-
+from __future__ import annotations
 
 from dataclasses import dataclass
 from inspect import Parameter, signature
@@ -14,7 +14,7 @@ if TYPE_CHECKING:
 
 @dataclass
 class CommandEntry:
-    func: Callable[Concatenate['ProofEngine',...],ProofGenerator]
+    func: Callable[Concatenate[ProofEngine,...],ProofGenerator]
     arguments: List[ArgumentSpec]
     help: str
 

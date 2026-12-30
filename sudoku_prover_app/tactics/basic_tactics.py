@@ -1,97 +1,71 @@
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
-from typing import ClassVar
+import re
 
 from sudoku_prover_app.core.constraint_registry import Constraint, constraint_registry
 from sudoku_prover_app.core.tactic_registry import command_registry
 from sudoku_prover_app.core.proof_engine import ProofEngine, ProofGenerator
 
 
+
+@constraint_registry.register("Given")
 @dataclass(frozen=True)
-class GivenData:
+class GivenDigit(Constraint):
     cell: int
     digit: int | str
 
-
-@dataclass(frozen=True)
-class UniqueSetData:
-    cells: frozenset[int]
-
-
-@dataclass(frozen=True)
-class Given(Constraint):
-    constraint_kind: ClassVar[str] = 'Given'
-
     @classmethod
-    def matches(cls, lean_code: str) -> bool:
-        return re.match(r'\s*f(?:\s|$)', lean_code) is not None
-
-    @classmethod
-    def parse(
-        cls,
-        name: str,
-        lean_code: str,
-        order: int,
-        proof_reference: str,
-    ) -> Given:
+    def parse(cls, lean_code: str):
+        
         match = re.fullmatch(r'\s*f\s+(\d+)\s*=\s*([^\s]+)\s*', lean_code)
         if match is None:
             raise ValueError(f'Could not parse given constraint: {lean_code}')
+        cell = int(match.group(1))
         digit_text = match.group(2)
         digit: int | str = int(digit_text) if digit_text.isnumeric() else digit_text
-        return cls(
-            name,
-            cls.constraint_kind,
-            lean_code,
-            GivenData(int(match.group(1)), digit),
-            proof_reference,
-            order,
-            in_hypotheses=False,
-        )
+
+        return cls(lean_code, cell, digit)
 
     def initialize(self, engine: ProofEngine) -> None:
-        if not isinstance(self.data, GivenData):
-            raise TypeError(f'Given constraint {self.name} has invalid parsed data')
-        cell = self.data.cell
-        digit = self.data.digit
-        if not 0 <= cell < engine.puzzle.cell_count:
-            raise ValueError(f'Given cell {cell} is outside the puzzle grid')
-        if digit not in engine.puzzle.symbols:
-            raise ValueError(f'Could not unify {digit} with anything in {engine.puzzle.symbols}')
-        if cell in engine.prepared_grid_changes:
-            if engine.prepared_grid_changes[cell] != digit:
-                raise ValueError(f'Conflicting givens for cell {cell}')
-            return
-        engine.tactic(
-            f"lemma c{cell} {{f: Nat -> {engine.puzzle.symbols_str}}} "
-            f"(P: Puzzle f): f {cell} = {digit} := {self.proof_reference}"
-        )
-        engine.prepared_grid_changes[cell] = digit
+        raise NotImplementedError('given digit initialize not implemented')
+
+    # def initialize(self, engine: ProofEngine) -> None:
+    #     if not isinstance(self.data, GivenData):
+    #         raise TypeError(f'Given constraint {self.name} has invalid parsed data')
+    #     cell = self.data.cell
+    #     digit = self.data.digit
+    #     if not 0 <= cell < engine.puzzle.cell_count:
+    #         raise ValueError(f'Given cell {cell} is outside the puzzle grid')
+    #     if digit not in engine.puzzle.symbols:
+    #         raise ValueError(f'Could not unify {digit} with anything in {engine.puzzle.symbols}')
+    #     if cell in engine.prepared_grid_changes:
+    #         if engine.prepared_grid_changes[cell] != digit:
+    #             raise ValueError(f'Conflicting givens for cell {cell}')
+    #         return
+    #     engine.tactic(
+    #         f"lemma c{cell} {{f: Nat -> {engine.puzzle.symbols_str}}} "
+    #         f"(P: Puzzle f): f {cell} = {digit} := {self.proof_reference}"
+    #     )
+    #     engine.prepared_grid_changes[cell] = digit
 
     def finish(self, engine: ProofEngine) -> None:
         engine.tactic('decide')
 
-
+@constraint_registry.register("UniqueSet")
 @dataclass(frozen=True)
 class UniqueSet(Constraint):
-    constraint_kind: ClassVar[str] = 'UniqueSet'
+    cells: frozenset[int]
 
     @classmethod
-    def parse(
-        cls,
-        name: str,
-        lean_code: str,
-        order: int,
-        proof_reference: str,
-    ) -> UniqueSet:
+    def parse(cls, lean_code: str):
+        
         match = re.fullmatch(r'\s*UniqueSet\s+f\s*\{\s*([^{}]*)\s*\}\s*', lean_code)
         if match is None:
             raise ValueError(f'Could not parse UniqueSet constraint data: {lean_code}')
         cell_text = match.group(1).strip()
         if not cell_text:
-            cells = frozenset()
+            cells: frozenset[int] = frozenset()
         else:
             try:
                 cells = frozenset(int(cell.strip()) for cell in cell_text.split(','))
@@ -99,19 +73,16 @@ class UniqueSet(Constraint):
                 raise ValueError(
                     f'Could not parse cell numbers in UniqueSet data: {lean_code}'
                 ) from error
-        return cls(
-            name,
-            cls.constraint_kind,
-            lean_code,
-            UniqueSetData(cells),
-            proof_reference,
-            order,
-        )
+        
+        return cls(lean_code, cells)
 
     def initialize(self, engine: ProofEngine) -> None:
-        # for each cell in the region
-        # if it has a digit, eliminate it from every other cell in the region
-        region_eliminate(engine, cell, digit)
+        raise NotImplementedError('given digit initialize not implemented')
+
+    # def initialize(self, engine: ProofEngine) -> None:
+    #     # for each cell in the region
+    #     # if it has a digit, eliminate it from every other cell in the region
+    #     region_eliminate(engine, cell, digit)
 
     def finish(self, engine: ProofEngine) -> None:
         engine.tactic('apply injOn_by_card; decide')
@@ -373,7 +344,3 @@ def region_eliminate(engine: ProofEngine, cell: int,digit: int|str):
                 'digit_in_region',
                 (cell, constraint.name, f'c{cell}'),
             )
-
-
-constraint_registry.register(Given)
-constraint_registry.register(UniqueSet)

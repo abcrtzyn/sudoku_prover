@@ -1,151 +1,146 @@
 from __future__ import annotations
 
+from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, ClassVar, Dict, Type
+import re
+from typing import TYPE_CHECKING, ClassVar, Dict, Protocol, Type, TypeVar
 
 if TYPE_CHECKING:
     from sudoku_prover_app.core.proof_engine import ProofEngine
 
 
+
+class ConstraintProtocol(Protocol):
+    @classmethod
+    def parse(cls: type[C], lean_code: str) -> C: ...
+    def initialize(self, engine: "ProofEngine") -> None: ...
+    def finish(self, engine: "ProofEngine") -> None: ...
+
+
 @dataclass(frozen=True)
-class Constraint:
-    name: str
-    kind: str
+class Constraint(ConstraintProtocol,ABC):
+    # hypothesis: str
     lean_code: str
-    data: object
-    proof_reference: str
-    order: int
-    finish_proof: str | None = None
-    opaque: bool = False
-    in_hypotheses: bool = True
-
-    constraint_kind: ClassVar[str] = 'Constraint'
 
     @classmethod
-    def matches(cls, lean_code: str) -> bool:
-        parts = lean_code.strip().split(maxsplit=1)
-        return bool(parts) and parts[0] == cls.constraint_kind
+    @abstractmethod
+    def parse(cls, lean_code: str) -> Constraint: ...
 
-    @classmethod
-    def parse(
-        cls,
-        name: str,
-        lean_code: str,
-        order: int,
-        proof_reference: str,
-    ) -> Constraint:
-        return cls(
-            name,
-            cls.constraint_kind,
-            lean_code,
-            lean_code,
-            proof_reference,
-            order,
-        )
+    @abstractmethod
+    def initialize(self, engine: ProofEngine) -> None: ...
 
-    def initialize(self, engine: ProofEngine) -> None:
-        return
+    @abstractmethod
+    def finish(self, engine: ProofEngine) -> None: ...
 
-    def finish(self, engine: ProofEngine) -> None:
-        if self.finish_proof is None:
-            raise ValueError(
-                f'No finish proof handler registered for constraint {self.kind} ({self.name})'
-            )
-        if not self.finish_proof.strip():
-            raise ValueError(f'template finish proof for {self.name} is empty')
-        engine.tactic(self.finish_proof)
+C = TypeVar('C',bound=ConstraintProtocol)
+
+
+class ConstraintRegistry:
+
+    def __init__(self) -> None:
+        self.constraint_types: Dict[str, Type[Constraint]] = {}
+
+    def register(self, kind: str):
+        """Decorator to register a constraint class"""
+
+        def decorator(constraint_class: Type[C]) -> Type[C]:
+            assert issubclass(constraint_class, Constraint)
+
+            # check that the abstract methods are implemented
+            if constraint_class.__abstractmethods__:
+                missing = ', '.join(sorted(constraint_class.__abstractmethods__))
+                raise TypeError(f"Cannot register {constraint_class.__name__}; missing abstract methods: {missing}")
+
+            # make sure the parse method is a class method
+            if not isinstance(constraint_class.__dict__.get("parse"), classmethod):
+                raise TypeError(f'{constraint_class.__name__}.parse must be a @classmethod')
+
+            if kind in self.constraint_types:
+                raise ValueError(f'constraint type {kind} is already registered')
+            self.constraint_types[kind] = constraint_class
+
+            return constraint_class
+
+        return decorator
+
+    def parse_constraint(self, hyp_name: str, lean_code: str):
+        word = lean_code.split(' ',1)[0]
+        cls = self.constraint_types.get(word)
+        if cls is None:
+            if re.fullmatch(r'\s*f\s+(\d+)\s*=\s*([^\s]+)\s*', lean_code):
+                cls = self.constraint_types['Given']
+            else:
+                cls = self.constraint_types['Opaque']
+            
+        return cls.parse(lean_code)
+            
+    # def parse(
+    #     self,
+    #     name: str,
+    #     lean_code: str,
+    #     order: int,
+    #     proof_reference: str | None = None,
+    # ) -> Constraint:
+    #     reference = proof_reference or f'P.{name}'
+    #     for constraint_class in self._registrations.values():
+    #         if constraint_class.matches(lean_code):
+    #             parts = lean_code.strip().split(maxsplit=1)
+    #             if len(parts) == 1 and parts[0] == constraint_class.constraint_kind:
+    #                 raise ValueError(
+    #                     f'Constraint {name} of type {constraint_class.constraint_kind} has no data'
+    #                 )
+    #             return constraint_class.parse(name, lean_code, order, reference)
+    #     return OpaqueConstraint.parse(name, lean_code, order, reference)
+
+    # def initialize(self, engine: ProofEngine, constraint: Constraint) -> None:
+    #     constraint.initialize(engine)
+
+    # def finish(self, engine: ProofEngine, constraint: Constraint) -> None:
+    #     constraint.finish(engine)
+
+
+constraint_registry = ConstraintRegistry()
 
 
 @dataclass(frozen=True)
 class OpaqueConstraint(Constraint):
     constraint_kind: ClassVar[str] = 'Opaque'
 
-    @classmethod
-    def parse(
-        cls,
-        name: str,
-        lean_code: str,
-        order: int,
-        proof_reference: str,
-    ) -> OpaqueConstraint:
-        parts = lean_code.strip().split(maxsplit=1)
-        kind = parts[0] if parts else 'Opaque'
-        return cls(
-            name,
-            kind,
-            lean_code,
-            lean_code,
-            proof_reference,
-            order,
-            opaque=True,
-        )
+    # @classmethod
+    # def parse(
+    #     cls,
+    #     name: str,
+    #     lean_code: str,
+    #     order: int,
+    #     proof_reference: str,
+    # ) -> OpaqueConstraint:
+    #     parts = lean_code.strip().split(maxsplit=1)
+    #     kind = parts[0] if parts else 'Opaque'
+    #     return cls(
+    #         name,
+    #         kind,
+    #         lean_code,
+    #         lean_code,
+    #         proof_reference,
+    #         order,
+    #         opaque=True,
+    #     )
 
 
+@constraint_registry.register("Template")
 @dataclass(frozen=True)
 class TemplateConstraint(Constraint):
-    constraint_kind: ClassVar[str] = 'Template'
+    import_file: str
+    finish_proof_text: str
 
     @classmethod
-    def parse(
-        cls,
-        name: str,
-        lean_code: str,
-        order: int,
-        proof_reference: str | None = None,
-        *,
-        source_file: str,
-        finish_proof: str | None = None,
-    ) -> TemplateConstraint:
-        return cls(
-            name,
-            cls.constraint_kind,
-            lean_code,
-            source_file,
-            proof_reference or f'H.{name}',
-            order,
-            finish_proof=finish_proof,
-            in_hypotheses=False,
-        )
-ConstraintClass = Type[Constraint]
+    def parse(cls, lean_code: str):
+        raise RuntimeError('parse is not the intended way to make a Template Constraint, please instantate normally')
+        
+    def initialize(self, engine: ProofEngine) -> None:
+        return
 
-
-class ConstraintRegistry:
-    def __init__(self) -> None:
-        self._registrations: Dict[str, ConstraintClass] = {}
-
-    def register(self, constraint_class: ConstraintClass) -> None:
-        if not isinstance(constraint_class, type) or not issubclass(
-            constraint_class, Constraint
-        ):
-            raise TypeError('constraint registration must be a Constraint subclass')
-        kind = constraint_class.constraint_kind
-        if kind in self._registrations:
-            raise ValueError(f'constraint type {kind} is already registered')
-        self._registrations[kind] = constraint_class
-
-    def parse(
-        self,
-        name: str,
-        lean_code: str,
-        order: int,
-        proof_reference: str | None = None,
-    ) -> Constraint:
-        reference = proof_reference or f'P.{name}'
-        for constraint_class in self._registrations.values():
-            if constraint_class.matches(lean_code):
-                parts = lean_code.strip().split(maxsplit=1)
-                if len(parts) == 1 and parts[0] == constraint_class.constraint_kind:
-                    raise ValueError(
-                        f'Constraint {name} of type {constraint_class.constraint_kind} has no data'
-                    )
-                return constraint_class.parse(name, lean_code, order, reference)
-        return OpaqueConstraint.parse(name, lean_code, order, reference)
-
-    def initialize(self, engine: ProofEngine, constraint: Constraint) -> None:
-        constraint.initialize(engine)
-
-    def finish(self, engine: ProofEngine, constraint: Constraint) -> None:
-        constraint.finish(engine)
-
-
-constraint_registry = ConstraintRegistry()
+    def finish(self,engine: ProofEngine) -> None:
+        if self.finish_proof_text == '':
+            raise ValueError(f'no finish proof text was provided for a template hypothesis')
+        engine.tactic(self.finish_proof_text)

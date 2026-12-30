@@ -7,6 +7,7 @@ from lark import Lark, Token, Tree
 from lark.exceptions import UnexpectedInput
 from lark.visitors import Interpreter
 
+from sudoku_prover_app.core.constraint_registry import Constraint, TemplateConstraint, constraint_registry
 from sudoku_prover_app.core.puzzle import Puzzle, Template
 
 class FileParseError(Exception):
@@ -40,9 +41,9 @@ class PuzzleInterpreter(Interpreter): # pyright: ignore[reportMissingTypeArgumen
             raise ValueError('duplicate symbols given')
         self._symbols = symbols
     
-    _puzzle_level_constraints: Dict[str,str]
-    _import_constraints: Dict[str,Tuple[str,str,str|None]]
-    _imported_constraints: Dict[str,str]
+    _puzzle_level_constraints: Dict[str,Constraint]
+    _import_constraints: Dict[str,TemplateConstraint]
+    _imported_constraints: Dict[str,Constraint]
 
     _lean_imports: List[str] # a list of lean modules (files) to import
     def _add_lean_imports(self,lean_imports:List[str]):
@@ -61,9 +62,9 @@ class PuzzleInterpreter(Interpreter): # pyright: ignore[reportMissingTypeArgumen
         self._cell_count: int | None = None
         self._cell_layout: List[Tuple[int,int]] | None = None
         self._symbols: str | None = None
-        self._puzzle_level_constraints: Dict[str,str] = {}
+        self._puzzle_level_constraints: Dict[str,Constraint] = {}
         self._import_constraints = {}
-        self._imported_constraints: Dict[str,str] = {}
+        self._imported_constraints: Dict[str,Constraint] = {}
         self._lean_imports = []
         self._cell_count_defined_in_file: bool = False
         self._cell_layout_defined_in_file: bool = False
@@ -175,7 +176,7 @@ class PuzzleInterpreter(Interpreter): # pyright: ignore[reportMissingTypeArgumen
         self._add_lean_imports(puzzle.lean_imports)
 
         # details of the template
-        self._import_constraints[ident] = (file_name,puzzle.lean_code,puzzle.finish_proof)
+        self._import_constraints[ident] = TemplateConstraint(puzzle.lean_code,file_name,puzzle.finish_proof)
         # all puzzle_level and imported need to be added to imported, don't care about import
         for name, constraint in puzzle.qualified_constraints():
             new_name = f'{ident}.{name}'
@@ -223,7 +224,10 @@ class PuzzleInterpreter(Interpreter): # pyright: ignore[reportMissingTypeArgumen
         elif ident in self._imported_constraints:
             raise ValueError(f'constraint {ident} already defined with definition "{self._imported_constraints[ident]}"')
 
-        self._puzzle_level_constraints[ident] = lean_code
+        # find and create the constraint object
+        constraint_object = constraint_registry.parse_constraint(ident,lean_code)
+        
+        self._puzzle_level_constraints[ident] = constraint_object
 
 
     # any rules that don't have a function to call end up here
@@ -260,8 +264,6 @@ def import_file(file_name: str, is_puzzle: Literal[True] = True, seen_files: Set
 def import_file(file_name: str, is_puzzle: Literal[False], seen_files: Set[str] | None = None) -> Tuple[Template, List[Tuple[str,int]]]: ...
 
 def import_file(file_name: str,is_puzzle: bool = True, seen_files: Set[str] | None = None):
-    # Ensure built-in constraint parsers and lifecycle hooks are registered for direct parser users.
-    import sudoku_prover_app.tactics # pyright: ignore[reportUnusedImport]
 
     # change the file to a full path for error reporting
     if file_name:
