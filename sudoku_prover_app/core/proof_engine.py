@@ -815,9 +815,9 @@ constructor -- splits into testing constraints and uniqueness
             )
             self.proof_level += 1
             # this relies on the order of .items() and values() being consistent, we can change data structures to a list or something if that ends up not being true
-            for constraint in self.puzzle.top_level_constraint_instances():
+            for _, constraint in self.puzzle.top_level_constraints():
                 self.place_dot()
-                constraint_registry.finish(self, constraint)
+                constraint.finish(self)
 
             self.proof_level -= 1
             # uniqueness start here
