@@ -4,7 +4,8 @@ import hashlib
 import json
 from io import TextIOWrapper
 from pathlib import Path
-from typing import Dict, Iterable
+from typing import Iterable, Mapping
+from sudoku_prover_app.core.constraint_registry import Constraint
 from sudoku_prover_app.io.file_parser import import_file
 from sudoku_prover_app.core.puzzle import Puzzle, Template
 
@@ -18,9 +19,9 @@ with open(grammar_file, 'rb') as f:
         print(f'warning: grammar has been changed, export file may not result in the same format. new hash value {current}')
 
 
-def write_constraints(f: TextIOWrapper,constraints: Dict[str,str]):
-    for name, text in constraints.items():
-        f.write(f'- {name} {json.dumps(text)}\n')
+def write_constraints(f: TextIOWrapper,constraints: Mapping[str,Constraint]):
+    for name, obj in constraints.items():
+        f.write(f'- {name} {json.dumps(obj.lean_code)}\n')
 
 
 
@@ -52,7 +53,7 @@ def export_file(filename: str, puzzle: Puzzle | Template, proof: Iterable[str] |
             f.write(f'symbols {json.dumps(puzzle.symbols_str)}\n')
         if puzzle.import_constraints:
             f.write(f'imported_constraints\n')
-            write_constraints(f,{key: value[0] for key, value in puzzle.import_constraints.items()})
+            write_constraints(f,puzzle.import_constraints)
         if puzzle.puzzle_level_constraints:
             f.write(f'constraints\n')
             write_constraints(f,puzzle.puzzle_level_constraints)

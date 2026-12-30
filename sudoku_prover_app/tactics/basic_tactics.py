@@ -49,6 +49,22 @@ class GivenDigit(Constraint):
     #     )
     #     engine.prepared_grid_changes[cell] = digit
 
+
+    ### for name, constraint in self.puzzle.qualified_constraints():
+    # check if it is a given cell
+    # if mat := re.match(r'f\s+(\d+)\s*=\s*(\w+)',constraint):
+    #     # given digit constraint
+    #     cell = int(mat.group(1))
+    #     symbol = mat.group(2)
+    #     if symbol.isnumeric():
+    #         symbol = int(symbol)
+    #     if symbol not in self.puzzle.symbols_python:
+    #         raise ValueError(f'Could not unify {symbol} with anything in {self.puzzle.symbols_python}')
+        
+    #     self.tactic(f"lemma c{cell} {{f: Nat -> {self.puzzle.symbols}}} (P: Puzzle f): f {cell} = {symbol} := P.{name}")
+    #     self.prepared_grid_changes[cell] = symbol
+
+
     def finish(self, engine: ProofEngine) -> None:
         engine.tactic('decide')
 

@@ -6,7 +6,7 @@ import functools
 from typing import Any, Callable, Concatenate, Dict, Generator, Iterable, List, ParamSpec, Tuple, cast
 
 from sudoku_prover_app.core.argument_parser import parse_args
-from sudoku_prover_app.core.constraint_registry import Constraint, constraint_registry
+from sudoku_prover_app.core.constraint_registry import Constraint
 from sudoku_prover_app.core.tactic_registry import command_registry
 from sudoku_prover_app.core.core_types import CommandError, CommandOutcome, CommandStatus, CommandTemplate, LeanCheckError, LeanCheckResult, ProofGenerator, RunFunc
 from sudoku_prover_app.io.file_exporter import export_file
@@ -196,16 +196,18 @@ class ProofEngine:
             self.journal.protected_steps += 1
 
             self.generating = True
-            constraints = self.puzzle.constraints_in_order()
-            for constraint in constraints:
-                if constraint.in_hypotheses:
-                    self.prepared_hypotheses_changes[constraint.name] = constraint
-            for constraint in sorted(
-                constraints,
-                key=lambda item: (item.kind != 'Given', item.order),
-            ):
-                constraint_registry.initialize(self, constraint)
+            
+            # TODO This constraint initialization section needs more work
+            # getting the initialize function to add the hypothesis to prepared is step one.
+            # we may want a post init stage to mark eliminations after givens
+            # or just do the givens first?
+            # or make the user do the initial elimination steps?
+            
+            for hyp_name, constraint in self.puzzle.qualified_constraints():
+                constraint.initialize(self)
 
+                self.prepared_hypotheses_changes[hyp_name] = constraint
+            
 
             # get a new line in there for spacing reasons
             self.tactic('')
