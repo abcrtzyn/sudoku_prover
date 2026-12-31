@@ -112,6 +112,8 @@ To add a tactic, define a function whose first parameter is engine, followed by 
     - Use `engine.stage_grid_change(cell,value)` to make a change to the grid digits, takes cell number and the digit to put there
     - Use `engine.stage_elimination_change(cell,digit,reason)` to eliminate a digit from a cell. The `reason` parameter is not quite fully realized yet.
     - Use `engine.stage_hypothesis_change(name,constraint)` to add a hypothesis. `constraint` is a Constraint type object, and refers to a specific hypothesis in the lean code. You can also remove a hypothesis by setting constraint to None, rare use case. Examples of adding hypotheses is a LockedSet (pair)
+    - Use `with engine.indent` to increase the indent for a subproof or multiple subproofs in a row, like cases.
+    - Use `engine.place_dot` to tell the proof engine that the next line should have a dot. Usually for cases subproofs.
 
 
 

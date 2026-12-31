@@ -111,6 +111,10 @@ class PendingStep:
         )
 
     def take_state_changes(self) -> Tuple[PendingStep, PendingStep]:
+        """Return two pending steps
+        - the first contains the commands and proof code
+        - the second contains the changes in python data structures: grid, eliminations, and hypotheses"""
+        
         pending_output = PendingStep(
             user_commands=self.user_commands,
             lean_code=self.lean_code,

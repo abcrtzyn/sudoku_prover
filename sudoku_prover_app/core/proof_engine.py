@@ -113,6 +113,9 @@ class ProofEngine:
         # Staged output becomes a journal delta when the command commits.
         self._pending_step = PendingStep()
 
+    ### CURRENT TRANSACTION DATA STUFF
+    ### ALL ABOUT FIGURING OUT HOW TO CHANGE IT AND STUFF
+    ### STUFF STUFF STUFF...
     @property
     def pending_step(self) -> PendingStep:
         return self._pending_step
@@ -129,6 +132,7 @@ class ProofEngine:
 
     @contextmanager
     def _generating_scope(self):
+        """Temporarily turn on generating if it wasn't already"""
         was_generating = self.generating
         self.generating = True
         try:
@@ -137,11 +141,18 @@ class ProofEngine:
             self.generating = was_generating
 
     def stage_lean_text(self, lean_code: str) -> None:
+        """Add proof text to the current pending delta step. 
+        
+        Do not use this method directly unless you know what you are doing
+        Most tactics should use the `engine.tactic` method to add proof text
+        """
+
         self._update_pending_step(
             lambda pending: pending.with_lean_code(lean_code)
         )
 
     def stage_grid_change(self, cell: int, value: int | str | None) -> None:
+        """Add a change to the grid to the current pending delta step. adding the value/digit at cell cell"""
         self._update_pending_step(
             lambda pending: pending.with_grid_change(cell, value)
         )
@@ -152,6 +163,7 @@ class ProofEngine:
         digit: int | str,
         reason: Tuple[str, Any] | None,
     ) -> None:
+        """Add an cell-digit eliminaiton to the current pending delta step"""
         self._update_pending_step(
             lambda pending: pending.with_elimination_change(cell, digit, reason)
         )
@@ -161,12 +173,17 @@ class ProofEngine:
         name: str,
         constraint: Constraint | None,
     ) -> None:
+        """Add a constraint/hypothesis to the current pending delta step"""
         self._update_pending_step(
             lambda pending: pending.with_hypothesis_change(name, constraint)
         )
 
     def setup(self):
-        """Set up the lean file, and the state variable we are working on"""
+        """Set up the lean file, and the state variable we are working on
+        
+        Basically means creating the puzzle header in Lean, getting all the definition in there and stuff imported
+        
+        But also initializing all the puzzle constraints"""
         self.repl.open()
 
         self.current = State([None] * self.puzzle.cell_count)
@@ -232,13 +249,16 @@ class ProofEngine:
     """The functions that make this whole thing work"""
 
     def commit(self,cmd: str, proof_state: List[str] | None):
-        """Commit work to the journal and update state"""
+        """Commit work to the journal and update state
+        
+        Add the user command run to the pending step, add the delta to the journal and current state"""
         self._update_pending_step(
             lambda pending: pending.with_user_command(cmd)
         )
         delta = self._pending_step.to_delta(self.current)
         self.journal.add(delta)
         self.current.add_delta(delta,proof_state)
+        # clear the pending step, back to fresh
         self._update_pending_step(lambda _pending: PendingStep())
         # we are no longer generating
         self.generating = False
@@ -284,7 +304,14 @@ class ProofEngine:
             self.generating = transaction.generating
 
     def command(self, cmd: str) -> str | None:
+        """The main interface to the proof engine from the UI, run a command here"""
         return self.execute_command(cmd).prompt
+
+    def command_internal(self,cmd:str):
+        """internal run prepared and commit, used for setup and such"""
+        result = self.check_current_document()
+        self.commit(cmd,result.goals)
+
 
     def execute_command(self, cmd: str) -> CommandOutcome:
         """Execute one command as a transaction while retaining the legacy prompt API."""
@@ -498,11 +525,6 @@ class ProofEngine:
 
         return self.terminal_prompt
 
-    def command_internal(self,cmd:str):
-        """internal run prepared and commit, used for setup and such"""
-        result = self.check_current_document()
-        self.commit(cmd,result.goals)
-
     def undo(self) -> str:
         """Undo the latest user command/subproof and rebuild the active proof flow."""
         self.journal.pop()
@@ -658,22 +680,37 @@ class ProofEngine:
 
     @contextmanager
     def subproof(self):
+        """Handles subproof logic
+        1. keep whatever commands and code is in the current pending step
+        2. hold back whatever state changes (grid, eliminations, hypotheses) to be proved by the subproof
+        3. execute the subproof
+        4. add the state changes to state, or create a CloseSubproof info
+        """
+
         pending_output, state_changes = self.pending_step.take_state_changes()
         self._update_pending_step(lambda _pending: pending_output)
+        
         if self._macro_depth > 0:
+            # if we are in a macro
             try:
+                # go do the subproof
                 yield
             finally:
+                # add back in the state changes proved in the subproof
                 with self._generating_scope():
                     self._update_pending_step(
                         lambda pending: pending.with_state_changes(state_changes)
                     )
         else:
+            # if we are not in a macro
             pre_subproof_state = self.current.copy()
+            # find the current spot in the journal
             start_delta = len(self.journal)
             try:
+                # do the subproof
                 yield
             finally:
+                # add this as a closed subproof
                 self._closed_subproofs.append(
                     CloseSubproofInfo(
                         start_delta,
@@ -684,6 +721,7 @@ class ProofEngine:
 
 
     def do_subproof(self, prompt: str) -> ProofGenerator:
+        """Open the subproof, get a command to prove the subproof, and finish once the proof is complete"""
         with self.subproof():
             # go get a command to run, TODO or take from parameters
             gen = yield prompt
@@ -695,6 +733,7 @@ class ProofEngine:
                     gen = yield e
 
     def place_dot(self):
+        """Place a center dot on the next line of Lean code"""
         self._place_dot = True
 
     @contextmanager
@@ -707,7 +746,7 @@ class ProofEngine:
             self.proof_level -= 1
 
     def tactic(self, tactic: str):
-        """Append formatted Lean text to the pending step."""
+        """Append Lean text to the pending step. This figures the indent and dot placement"""
 
         tactic_text = ''
         for line in tactic.splitlines(True):
