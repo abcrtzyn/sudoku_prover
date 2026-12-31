@@ -2,21 +2,175 @@
 
 from __future__ import annotations
 
+from collections import defaultdict
 from copy import deepcopy
 from dataclasses import dataclass, field
+from types import MappingProxyType
 from typing import Any, Dict, Generator, Iterable, List, Mapping, Tuple
 
 from sudoku_prover_app.core.constraint_registry import Constraint
 
+
+@dataclass(frozen=True)
+class PendingStep:
+    """Immutable snapshot of uncommitted proof output and staged state changes."""
+
+    user_commands: Tuple[str, ...] = ()
+    lean_code: str = ''
+    grid_changes: Mapping[int, int | str | None] = field(default_factory=lambda: dict())
+    elimination_changes: Mapping[
+        int, Mapping[int | str, Tuple[str, Any] | None]
+    ] = field(default_factory=lambda: dict())
+    hypotheses_changes: Mapping[str, Constraint | None] = field(default_factory=lambda: dict())
+
+    def copy(self) -> PendingStep:
+        return self
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, 'user_commands', tuple(self.user_commands))
+        object.__setattr__(
+            self,
+            'grid_changes',
+            MappingProxyType(dict(self.grid_changes)),
+        )
+        object.__setattr__(
+            self,
+            'elimination_changes',
+            MappingProxyType({
+                cell: MappingProxyType(dict(changes))
+                for cell, changes in self.elimination_changes.items()
+            }),
+        )
+        object.__setattr__(
+            self,
+            'hypotheses_changes',
+            MappingProxyType(dict(self.hypotheses_changes)),
+        )
+
+    def with_user_command(self, command: str) -> PendingStep:
+        return PendingStep(
+            self.user_commands + (command,),
+            self.lean_code,
+            self.grid_changes,
+            self.elimination_changes,
+            self.hypotheses_changes,
+        )
+
+    def with_lean_code(self, lean_code: str) -> PendingStep:
+        return PendingStep(
+            self.user_commands,
+            self.lean_code + lean_code,
+            self.grid_changes,
+            self.elimination_changes,
+            self.hypotheses_changes,
+        )
+
+    def with_grid_change(self, cell: int, value: int | str | None) -> PendingStep:
+        changes = dict(self.grid_changes)
+        changes[cell] = value
+        return PendingStep(
+            self.user_commands,
+            self.lean_code,
+            changes,
+            self.elimination_changes,
+            self.hypotheses_changes,
+        )
+
+    def with_elimination_change(
+        self,
+        cell: int,
+        digit: int | str,
+        reason: Tuple[str, Any] | None,
+    ) -> PendingStep:
+        changes = {
+            existing_cell: dict(cell_changes)
+            for existing_cell, cell_changes in self.elimination_changes.items()
+        }
+        changes.setdefault(cell, {})[digit] = reason
+        return PendingStep(
+            self.user_commands,
+            self.lean_code,
+            self.grid_changes,
+            changes,
+            self.hypotheses_changes,
+        )
+
+    def with_hypothesis_change(
+        self,
+        name: str,
+        constraint: Constraint | None,
+    ) -> PendingStep:
+        changes = dict(self.hypotheses_changes)
+        changes[name] = constraint
+        return PendingStep(
+            self.user_commands,
+            self.lean_code,
+            self.grid_changes,
+            self.elimination_changes,
+            changes,
+        )
+
+    def take_state_changes(self) -> Tuple[PendingStep, PendingStep]:
+        pending_output = PendingStep(
+            user_commands=self.user_commands,
+            lean_code=self.lean_code,
+        )
+        state_changes = PendingStep(
+            grid_changes=self.grid_changes,
+            elimination_changes=self.elimination_changes,
+            hypotheses_changes=self.hypotheses_changes,
+        )
+        return pending_output, state_changes
+
+    def with_state_changes(self, changes: PendingStep) -> PendingStep:
+        return PendingStep(
+            self.user_commands,
+            self.lean_code,
+            changes.grid_changes,
+            changes.elimination_changes,
+            changes.hypotheses_changes,
+        )
+
+    def with_proof_history(
+        self,
+        user_commands: Iterable[str],
+        lean_code: str,
+    ) -> PendingStep:
+        return PendingStep(
+            tuple(user_commands),
+            lean_code,
+            self.grid_changes,
+            self.elimination_changes,
+            self.hypotheses_changes,
+        )
+
+    def __deepcopy__(self, memo: Dict[int, Any]) -> PendingStep:
+        memo[id(self)] = self
+        return self
+
+    def to_delta(self, before_state: State) -> Delta:
+        return Delta(
+            list(self.user_commands),
+            self.lean_code,
+            dict(self.grid_changes),
+            {
+                cell: dict(changes)
+                for cell, changes in self.elimination_changes.items()
+            },
+            dict(self.hypotheses_changes),
+            before_state.copy(),
+        )
+
+
 @dataclass
 class State:
     grid: List[int | str | None]
-    commands_list: List[str] = field(default_factory=list) # pyright: ignore[reportUnknownVariableType]
+    commands_list: List[str] = field(default_factory=lambda: list())
     lean_file: str = ''
-    eliminations: Dict[int,Dict[int | str,Tuple[str,Any] | None]] = field(default_factory=dict) # pyright: ignore[reportUnknownVariableType]
-    hypotheses: Dict[str,Constraint] = field(default_factory=dict) # pyright: ignore[reportUnknownVariableType]
+    eliminations: Dict[int,Dict[int | str,Tuple[str,Any] | None]] = field(default_factory=lambda: defaultdict(dict))
+    hypotheses: Dict[str,Constraint] = field(default_factory=lambda: dict())
     # proof_state is the lean context. proof_state is None if unknown, [] if no goals, has items when there are goals
-    proof_state: List[str] | None = field(default=None) # pyright: ignore[reportUnknownVariableType]
+    proof_state: List[str] | None = field(default=None)
 
     def copy(self) -> "State":
         """Create a copy of this state"""
@@ -48,7 +202,7 @@ class State:
                         if not self.eliminations[cell]:
                             del self.eliminations[cell]
                 else:
-                    self.eliminations.setdefault(cell, {})[digit] = info
+                    self.eliminations[cell][digit] = info
         for name, constraint in delta.hypotheses_changes.items():
             if constraint is None:
                 del self.hypotheses[name]

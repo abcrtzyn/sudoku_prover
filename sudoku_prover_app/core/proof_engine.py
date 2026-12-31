@@ -1,17 +1,16 @@
 
-from collections import defaultdict
 from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass
 import functools
-from typing import Any, Callable, Concatenate, Dict, Generator, Iterable, List, ParamSpec, Tuple, cast
+from typing import Any, Callable, Concatenate, Generator, Iterable, List, ParamSpec, Tuple, cast
 
 from sudoku_prover_app.core.argument_parser import parse_args
 from sudoku_prover_app.core.constraint_registry import Constraint
 from sudoku_prover_app.core.tactic_registry import command_registry
 from sudoku_prover_app.core.core_types import CommandError, CommandOutcome, CommandStatus, CommandTemplate, LeanCheckError, LeanCheckResult, ProofGenerator, RunFunc
 from sudoku_prover_app.io.file_exporter import export_file
-from sudoku_prover_app.core.journal import Delta, Journal, State
+from sudoku_prover_app.core.journal import Journal, PendingStep, State
 
 CONTROLS = {'save', 'undo', 'list-cmd', 'list-hyp', 'print-state', 'exit'}
 
@@ -47,19 +46,14 @@ word_to_number = {
 class CloseSubproofInfo:
     start_delta: int
     start_snapshot: State
-    grid_changes: Dict[int,int|str]
-    elimination_changes: Dict[int,Dict[int | str,Tuple[str,Any]]]
-    hypotheses_changes: Dict[str,Constraint | None]
+    pending_step: PendingStep
 
 
 @dataclass
 class CommandTransaction:
     current: State
     journal: Journal
-    prepared_text: str
-    prepared_grid_changes: Dict[int, int | str]
-    prepared_elimination_changes: Dict[int, Dict[int | str, Tuple[str, Any]]]
-    prepared_hypotheses_changes: Dict[str, Constraint | None]
+    pending_step: PendingStep
     proof_level: int
     place_dot: bool
     closed_subproofs: List[CloseSubproofInfo]
@@ -73,48 +67,6 @@ class CommandTransaction:
 P = ParamSpec("P")
 
 class ProofEngine:
-    @property
-    def prepared_text(self) -> str:
-        return self._prepared_text
-    @prepared_text.setter
-    def prepared_text(self, value: str):
-        if not self.generating:
-            raise RuntimeError("State Mutation Error: Attempted to modify 'prepared_text' outside of generating mode.")
-        self._prepared_text = value
-
-    @property
-    def prepared_grid_changes(self) -> Dict[int,int|str]:
-        return self._prepared_grid_changes
-
-    @prepared_grid_changes.setter
-    def prepared_grid_changes(self, value: Dict[int,int|str]):
-        
-        if not self.generating:
-            raise RuntimeError("State Mutation Error: Attempted to modify 'prepared_grid_changes' outside of generating mode.")
-        self._prepared_grid_changes = value
-
-    @property
-    def prepared_elimination_changes(self) -> Dict[int,Dict[int | str,Tuple[str,Any]]]:
-        return self._prepared_elimination_changes
-
-    @prepared_elimination_changes.setter
-    def prepared_elimination_changes(self, value: Dict[int,Dict[int | str,Tuple[str,Any]]]):
-        if not self.generating:
-            raise RuntimeError("State Mutation Error: Attempted to modify 'prepared_elimination_changes' outside of generating mode.")
-        self._prepared_elimination_changes = value
-    
-    @property
-    def prepared_hypotheses_changes(self) -> Dict[str,Constraint | None]:
-        return self._prepared_hypotheses_changes
-
-    @prepared_hypotheses_changes.setter
-    def prepared_hypotheses_changes(self, value: Dict[str,Constraint | None]):
-        if not self.generating:
-            raise RuntimeError("State Mutation Error: Attempted to modify 'prepared_hypotheses_changes' outside of generating mode.")
-        self._prepared_hypotheses_changes = value
-
-
-
     def __enter__(self):
         return self.setup()
     
@@ -158,11 +110,60 @@ class ProofEngine:
         # also see command_flow
         self.generating: bool = True
 
-        # set the prepared variables to none, this should be a function, clear delta function maybe
-        self.prepared_text = ''
-        self.prepared_grid_changes = {}
-        self.prepared_elimination_changes = defaultdict(dict)
-        self.prepared_hypotheses_changes = {}
+        # Staged output becomes a journal delta when the command commits.
+        self._pending_step = PendingStep()
+
+    @property
+    def pending_step(self) -> PendingStep:
+        return self._pending_step
+
+    def _require_generating(self) -> None:
+        if not self.generating:
+            raise RuntimeError(
+                'Pending step changes can only be staged while the engine is generating.'
+            )
+
+    def _update_pending_step(self, update: Callable[[PendingStep], PendingStep]) -> None:
+        self._require_generating()
+        self._pending_step = update(self._pending_step)
+
+    @contextmanager
+    def _generating_scope(self):
+        was_generating = self.generating
+        self.generating = True
+        try:
+            yield
+        finally:
+            self.generating = was_generating
+
+    def stage_lean_text(self, lean_code: str) -> None:
+        self._update_pending_step(
+            lambda pending: pending.with_lean_code(lean_code)
+        )
+
+    def stage_grid_change(self, cell: int, value: int | str | None) -> None:
+        self._update_pending_step(
+            lambda pending: pending.with_grid_change(cell, value)
+        )
+
+    def stage_elimination_change(
+        self,
+        cell: int,
+        digit: int | str,
+        reason: Tuple[str, Any] | None,
+    ) -> None:
+        self._update_pending_step(
+            lambda pending: pending.with_elimination_change(cell, digit, reason)
+        )
+
+    def stage_hypothesis_change(
+        self,
+        name: str,
+        constraint: Constraint | None,
+    ) -> None:
+        self._update_pending_step(
+            lambda pending: pending.with_hypothesis_change(name, constraint)
+        )
 
     def setup(self):
         """Set up the lean file, and the state variable we are working on"""
@@ -232,21 +233,13 @@ class ProofEngine:
 
     def commit(self,cmd: str, proof_state: List[str] | None):
         """Commit work to the journal and update state"""
-        delta = Delta(
-            [cmd],
-            self.prepared_text,
-            self.prepared_grid_changes,
-            self.prepared_elimination_changes,
-            self.prepared_hypotheses_changes,
-            self.current.copy(),
+        self._update_pending_step(
+            lambda pending: pending.with_user_command(cmd)
         )
+        delta = self._pending_step.to_delta(self.current)
         self.journal.add(delta)
         self.current.add_delta(delta,proof_state)
-        # clear the prepared stuff
-        self.prepared_text = ''
-        self.prepared_grid_changes = {}
-        self.prepared_elimination_changes = defaultdict(dict)
-        self.prepared_hypotheses_changes = {}
+        self._update_pending_step(lambda _pending: PendingStep())
         # we are no longer generating
         self.generating = False
 
@@ -254,10 +247,7 @@ class ProofEngine:
         return CommandTransaction(
             self.current.copy(),
             self.journal.copy(),
-            self.prepared_text,
-            deepcopy(self.prepared_grid_changes),
-            deepcopy(self.prepared_elimination_changes),
-            deepcopy(self.prepared_hypotheses_changes),
+            self.pending_step.copy(),
             self.proof_level,
             self._place_dot,
             deepcopy(self._closed_subproofs),
@@ -271,10 +261,9 @@ class ProofEngine:
         self.generating = True
         self.current = transaction.current.copy()
         self.journal = transaction.journal.copy()
-        self.prepared_text = transaction.prepared_text
-        self.prepared_grid_changes = deepcopy(transaction.prepared_grid_changes)
-        self.prepared_elimination_changes = deepcopy(transaction.prepared_elimination_changes)
-        self.prepared_hypotheses_changes = deepcopy(transaction.prepared_hypotheses_changes)
+        self._update_pending_step(
+            lambda _pending: transaction.pending_step.copy()
+        )
         self.proof_level = transaction.proof_level
         self._place_dot = transaction.place_dot
         self._closed_subproofs = deepcopy(transaction.closed_subproofs)
@@ -411,31 +400,29 @@ class ProofEngine:
         # this code is good, lets commit it
         self.commit(cmd, goals)
 
+        self._collapse_closed_subproofs()
+
+        return self.terminal_prompt
+
+    def _collapse_closed_subproofs(self) -> None:
         while self._closed_subproofs:
             closed_subproof = self._closed_subproofs.pop(0)
             start_delta = closed_subproof.start_delta
             pre_subproof_state = closed_subproof.start_snapshot
             proof = self.journal.pop_subproof(start_delta)
-            cmds = list(proof.commands())
-            code = proof.lean_code_file()
-            proof_state = self.current.proof_state
-            delta = Delta(
-                cmds,
-                code,
-                closed_subproof.grid_changes,
-                closed_subproof.elimination_changes,
-                closed_subproof.hypotheses_changes,
-                pre_subproof_state.copy(),
+            pending_step = closed_subproof.pending_step.with_proof_history(
+                proof.commands(),
+                proof.lean_code_file(),
             )
+            proof_state = self.current.proof_state
+            delta = pending_step.to_delta(pre_subproof_state)
             self.journal.add(delta)
             self.current = pre_subproof_state
             self.current.add_delta(delta,proof_state)
-        
-        return self.terminal_prompt
 
     def check_current_document(self) -> LeanCheckResult:
         """Synchronize the current Lean document and refresh the known goals."""
-        result = self.repl.check_code(self.current.lean_file + self.prepared_text)
+        result = self.repl.check_code(self.current.lean_file + self.pending_step.lean_code)
         self.current.proof_state = result.goals
         return result
 
@@ -536,10 +523,7 @@ class ProofEngine:
         self.proof_level = 0
         self._place_dot = False
         self.generating = True
-        self.prepared_text = ''
-        self.prepared_grid_changes = {}
-        self.prepared_elimination_changes = defaultdict(dict)
-        self.prepared_hypotheses_changes = {}
+        self._update_pending_step(lambda _pending: PendingStep())
         self.generating = False
         self._invalid_reason = None
         self._active_gen = self.main()
@@ -674,33 +658,19 @@ class ProofEngine:
 
     @contextmanager
     def subproof(self):
+        pending_output, state_changes = self.pending_step.take_state_changes()
+        self._update_pending_step(lambda _pending: pending_output)
         if self._macro_depth > 0:
-            # I think this will just store the subproof changes
-            # run the subproof commands to get the code
-            # and then restore the changes
-            subproof_grid_changes = self.prepared_grid_changes
-            subproof_elimination_changes = self.prepared_elimination_changes
-            subproof_hypotheses_changes = self.prepared_hypotheses_changes
-            self.prepared_grid_changes = {}
-            self.prepared_elimination_changes = defaultdict(dict)
-            self.prepared_hypotheses_changes = {}
             try:
                 yield
             finally:
-                self.prepared_grid_changes = subproof_grid_changes
-                self.prepared_elimination_changes = subproof_elimination_changes
-                self.prepared_hypotheses_changes = subproof_hypotheses_changes
-            # done
+                with self._generating_scope():
+                    self._update_pending_step(
+                        lambda pending: pending.with_state_changes(state_changes)
+                    )
         else:
-            # get the starting index of the subproof
             pre_subproof_state = self.current.copy()
             start_delta = len(self.journal)
-            subproof_grid_changes = self.prepared_grid_changes
-            subproof_elimination_changes = self.prepared_elimination_changes
-            subproof_hypotheses_changes = self.prepared_hypotheses_changes
-            self.prepared_grid_changes = {}
-            self.prepared_elimination_changes = defaultdict(dict)
-            self.prepared_hypotheses_changes = {}
             try:
                 yield
             finally:
@@ -708,9 +678,7 @@ class ProofEngine:
                     CloseSubproofInfo(
                         start_delta,
                         pre_subproof_state,
-                        subproof_grid_changes,
-                        subproof_elimination_changes,
-                        subproof_hypotheses_changes,
+                        state_changes,
                     )
                 )
 
@@ -739,7 +707,7 @@ class ProofEngine:
             self.proof_level -= 1
 
     def tactic(self, tactic: str):
-        """adds text to the prepared text variable with a potential dot."""
+        """Append formatted Lean text to the pending step."""
 
         tactic_text = ''
         for line in tactic.splitlines(True):
@@ -747,7 +715,7 @@ class ProofEngine:
             self._place_dot = False
 
         # print(tactic_text)
-        self.prepared_text += tactic_text + '\n'
+        self.stage_lean_text(tactic_text + '\n')
         
 
 #     def _execute_or_prompt(self, command: Generator[str, str, None] | None, prompt: str) -> Generator[str, str, None]:

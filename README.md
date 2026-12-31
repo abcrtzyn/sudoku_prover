@@ -68,7 +68,55 @@ def LessThan {α} [LT α] (f: Nat -> α) (x y: Nat) := f x < f y
 
 Then you need theorems to show that cell x can't be some digit d because reason LessThan.because. Try solve some puzzles with your constraint to get a feeling of how it gets used, in what ways do you eliminate digits from cells.
 
-Then you need to teach python how to use those theorems. Which does not have a fleshed out process in this repo yet.
+Then you need to teach python how to use those theorems. Currently, this is a rough outline of what and how to do it.
+
+Exmaple here, explanation below.
+```python
+@command_registry.register('fill',['cell','symbol'])
+@ProofEngine.command_flow
+def fill(engine: ProofEngine, cell: int, digit: int):
+    """special case to fill a cell with a digit, creates the goal and after is proved, adds it to the datastructures and creates eliminations"""
+
+    # fill does not have a validation function.
+    yield lambda: None
+
+    def run() -> ProofGenerator:
+        # set up what changes will occur after the subproof
+        engine.stage_grid_change(cell, digit)
+        # run eliminations for any UniqueSet and LockedSet
+        for h, constraint in engine.current.hypotheses.items():
+            if not (constraint.kind == 'UniqueSet' or constraint.kind == 'LockedSet'):
+                continue
+            assert isinstance(constraint,UniqueSet) # or isinstance(constraint,LockedSet)
+            if cell in constraint.cells:
+                # every other cell in the region gets eliminated
+                for rcell in constraint.cells:
+                    if cell != rcell:
+                        engine.stage_elimination_change(
+                            rcell,
+                            digit,
+                            ('digit_in_region',(f'P.{h}',f'(c{cell} P)')),
+                        )
+
+        yield from have(engine,f'c{cell}', f'f {cell} = {digit}')
+        
+    return run
+```
+
+To add a tactic, define a function whose first parameter is engine, followed by one parameter per registered argument, in the same order. Decorate it with `@command_registry.register('name', [...])` above `@ProofEngine.command_flow`—as shown by fill. The registry’s argument types include cell, symbol, term, and line; line consumes the remainder of the command. 
+- The function should first yield a validation callable, the validation function is used for user input only. Validate that parameters are correct and reasonable. Other tactics that run this tactic should be assumed to validate the parameters and thus do not run validate. Keep validation side-effect-free. Check inputs, raise an error if they are invalid.
+- The body of the main function can be used for creating other values and also validation if you must.
+- Return a run function. All proof text generation and state changes must happen within this function.
+    - Use `engine.tactic('text')` to append Lean code to add text to the proof
+    - Use `yield from engine.do_subproof('prompt')` to ask for another command within the proof, this can be done at anytime and even multiple times within the run function.
+    - Use `engine.stage_grid_change(cell,value)` to make a change to the grid digits, takes cell number and the digit to put there
+    - Use `engine.stage_elimination_change(cell,digit,reason)` to eliminate a digit from a cell. The `reason` parameter is not quite fully realized yet.
+    - Use `engine.stage_hypothesis_change(name,constraint)` to add a hypothesis. `constraint` is a Constraint type object, and refers to a specific hypothesis in the lean code. You can also remove a hypothesis by setting constraint to None, rare use case. Examples of adding hypotheses is a LockedSet (pair)
+
+
+
+
+
 
 Any constraint that requires something else besides grid cells to be solved—I'm thinking about global sum (all cages sum to the same value), drawing paths, or creating regions—require extra file fields, extra variables that are in the solution set that the python code is nowhere near ready to handle yet. As an exercise, try taking a sudoku puzzle and prove it all in lean...by hand, that's where I started.
 

@@ -32,13 +32,13 @@ class GivenDigit(Constraint):
             raise ValueError(f'Given cell {self.cell} is outside the puzzle grid')
         if self.digit not in engine.puzzle.symbols:
             raise ValueError(f'Could not unify {self.digit} with anything in {engine.puzzle.symbols}')
-        if self.cell in engine.prepared_grid_changes:
-            if engine.prepared_grid_changes[self.cell] != self.digit:
+        if self.cell in engine.pending_step.grid_changes:
+            if engine.pending_step.grid_changes[self.cell] != self.digit:
                 raise ValueError(f'Conflicting givens for cell {self.cell}')
             return
         
         engine.tactic(f"lemma c{self.cell} {{f: Nat -> {engine.puzzle.symbols_str}}} (P: Puzzle f): f {self.cell} = {self.digit} := P.{hyp_name}")
-        engine.prepared_grid_changes[self.cell] = self.digit
+        engine.stage_grid_change(self.cell, self.digit)
         
 
     def finish(self, engine: ProofEngine) -> None:
@@ -69,7 +69,7 @@ class UniqueSet(Constraint):
         return cls(lean_code, cells)
 
     def initialize(self, engine: ProofEngine, hyp_name: str) -> None:
-        engine.prepared_hypotheses_changes[hyp_name] = self
+        engine.stage_hypothesis_change(hyp_name, self)
 
         # TODO add region eliminate for all given digits in the grid
         for h, constraint in engine.puzzle.qualified_constraints():
@@ -80,7 +80,11 @@ class UniqueSet(Constraint):
                 # every other cell in the region gets eliminated
                 for rcell in self.cells:
                     if constraint.cell != rcell:
-                        engine.prepared_elimination_changes[rcell][constraint.digit] = ('digit_in_region',(f'P.{hyp_name}',f'P.{h}'))
+                        engine.stage_elimination_change(
+                            rcell,
+                            constraint.digit,
+                            ('digit_in_region',(f'P.{hyp_name}',f'P.{h}')),
+                        )
 
 
     def finish(self, engine: ProofEngine) -> None:
@@ -138,7 +142,7 @@ def fill(engine: ProofEngine, cell: int, digit: int):
 
     def run() -> ProofGenerator:
         # set up what changes will occur after the subproof
-        engine.prepared_grid_changes[cell] = digit
+        engine.stage_grid_change(cell, digit)
         # run eliminations for any UniqueSet and LockedSet
         for h, constraint in engine.current.hypotheses.items():
             if not (constraint.kind == 'UniqueSet' or constraint.kind == 'LockedSet'):
@@ -148,7 +152,11 @@ def fill(engine: ProofEngine, cell: int, digit: int):
                 # every other cell in the region gets eliminated
                 for rcell in constraint.cells:
                     if cell != rcell:
-                        engine.prepared_elimination_changes[rcell][digit] = ('digit_in_region',(f'P.{h}',f'(c{cell} P)'))
+                        engine.stage_elimination_change(
+                            rcell,
+                            digit,
+                            ('digit_in_region',(f'P.{h}',f'(c{cell} P)')),
+                        )
 
         yield from have(engine,f'c{cell}', f'f {cell} = {digit}')
         
@@ -347,7 +355,7 @@ def eliminate_digit_in_region(engine: ProofEngine,cell: int, region_hyp: str):
 #         for region_cell in constraint.data.cells:
 #             if region_cell == cell:
 #                 continue
-#             engine.prepared_elimination_changes.setdefault(region_cell, {})[digit] = (
+#             engine.pending_step.elimination_changes[region_cell][digit] = (
 #                 'digit_in_region',
 #                 (cell, constraint.name, hypothesis_reference),
 #             )

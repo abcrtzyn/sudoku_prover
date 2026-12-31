@@ -2,6 +2,7 @@ import unittest
 from types import SimpleNamespace
 
 from sudoku_prover_app.core.constraint_registry import Constraint, constraint_registry
+from sudoku_prover_app.core.journal import PendingStep
 from sudoku_prover_app.tactics.basic_tactics import UniqueSet, region_eliminate
 
 
@@ -23,7 +24,7 @@ class RegionEliminationTests(unittest.TestCase):
         return SimpleNamespace(
             current=SimpleNamespace(hypotheses={'UniqueSet': hypotheses}),
             puzzle=SimpleNamespace(constraints_by_kind={'UniqueSet': puzzle_constraints}),
-            prepared_elimination_changes={},
+            pending_step=PendingStep(),
         )
 
     def test_stages_eliminations_for_other_cells_in_each_unique_region(self) -> None:
@@ -35,7 +36,7 @@ class RegionEliminationTests(unittest.TestCase):
         region_eliminate(engine, 2, 'A')
 
         self.assertEqual(
-            engine.prepared_elimination_changes,
+            engine.pending_step.elimination_changes,
             {
                 0: {'A': ('digit_in_region', (2, 'row', 'c2'))},
                 1: {'A': ('digit_in_region', (2, 'row', 'c2'))},

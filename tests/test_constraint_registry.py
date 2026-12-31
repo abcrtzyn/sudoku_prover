@@ -12,7 +12,7 @@ from sudoku_prover_app.core.constraint_registry import (
     constraint_registry,
 )
 from sudoku_prover_app.core.core_types import LeanCheckResult
-from sudoku_prover_app.core.journal import State
+from sudoku_prover_app.core.journal import PendingStep, State
 from sudoku_prover_app.core.proof_engine import ProofEngine
 from sudoku_prover_app.io.file_exporter import export_file
 from sudoku_prover_app.io.file_parser import import_file
@@ -105,18 +105,29 @@ class ConstraintRegistryTests(unittest.TestCase):
                 constraints_by_kind={'UniqueSet': [region]},
             ),
             current=State([None, None, None]),
-            prepared_grid_changes={},
-            prepared_elimination_changes={},
+            pending_step=PendingStep(),
             tactic=lambda code: calls.append(code),
+        )
+        engine.stage_grid_change = lambda cell, value: setattr(
+            engine,
+            'pending_step',
+            engine.pending_step.with_grid_change(cell, value),
+        )
+        engine.stage_elimination_change = (
+            lambda cell, digit, reason: setattr(
+                engine,
+                'pending_step',
+                engine.pending_step.with_elimination_change(cell, digit, reason),
+            )
         )
         calls: list[str] = []
         given = constraint_registry.parse('given0', 'f 0 = 2', 0)
 
         constraint_registry.initialize(engine, given)
 
-        self.assertEqual(engine.prepared_grid_changes, {0: 2})
+        self.assertEqual(engine.pending_step.grid_changes, {0: 2})
         self.assertEqual(
-            engine.prepared_elimination_changes,
+            engine.pending_step.elimination_changes,
             {
                 1: {2: ('digit_in_region', (0, 'row1', 'c0'))},
                 2: {2: ('digit_in_region', (0, 'row1', 'c0'))},
