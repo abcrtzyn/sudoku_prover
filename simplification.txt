@@ -4,8 +4,6 @@ Represent grouping directly in the journal. Today, the engine queues closed subp
 
 Have one source of truth for proof history. State keeps commands_list and lean_file, while Journal also stores the commands and Lean text in deltas. Consider making the journal authoritative and deriving the document/history from it, or clearly assigning those fields different purposes.
 
-Make command staging one object. The engine currently has four separately guarded “prepared” fields—Lean text and three kinds of state changes. A single PendingStep object could own those, with one clear lifecycle: prepare → check → commit or discard. That would make commit() and subproof isolation easier to follow.
-
 Simplify recovery around reconstruction. CommandTransaction snapshots much of the engine, but once a generator has advanced, _rollback_command_transaction() must reconstruct anyway. Since you expect proofs to be mostly flat, the journal could be the recovery source of truth: restore the last committed boundary and replay from there, rather than maintaining a large parallel snapshot of mutable engine internals.
 
 Keep batch as a check policy. execute_batch() primarily changes when Lean is checked. Keep that orthogonal to command grouping and undo grouping; macros and subproofs can define undo boundaries without inventing another execution path.

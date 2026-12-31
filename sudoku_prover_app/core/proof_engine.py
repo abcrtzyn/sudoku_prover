@@ -77,30 +77,44 @@ class ProofEngine:
         self.close()
 
     def __init__(self, puzzle: Puzzle):
-        # the repl object, what we send the proof text to to check it
         self.repl = LeanLspRepl(REPO_ROOT)
-        # the puzzle information, provided from file
-        self.puzzle = puzzle
-        # the active proof pointer of sorts
-        self._active_gen: ProofGenerator
-        # what we are using as the terminal prompt to the user
-        self.terminal_prompt: str
-        # the Journal that keeps track of all the proof steps completed and such
-        self.journal: Journal = Journal(None)
-        # proof level keeps track of what level of proof we are on. the indent is related by 2*proof_level
-        # any lemma or have block increases this by one, also any cases will but with the exception of the center dots
-        self.proof_level = 0
-        # whether the next bit of proof should place a dot (if we are in cases basically)
-        self._place_dot: bool = False
+        """The REPL object, ProofEngine sends the proof text to check it"""
 
-        # NEW THINGS HERE, check these
+        self.puzzle: Puzzle = puzzle
+        """The puzzle information"""
+
+        self._active_gen: ProofGenerator
+        """The active proof generator"""
+
+        self.terminal_prompt: str
+        """The current prompt seen from the terminal UI"""
+
+        self.journal: Journal = Journal(None)
+        """The thing that keeps track of all the completed proof steps"""
+
+        self.proof_level = 0
+        """Indicates level of subproof. 0 is the top level. Any lemma or have increases this by one"""
+
+        self._place_dot: bool = False
+        """Whether to place a dot on the next line of Lean code. Set using engine.place_dot(), reset after using engine.tactic()"""
+
         self._macro_depth = 0
         self._closed_subproofs: List[CloseSubproofInfo] = []
+        """List of subproofs to be closed when the current command finishes"""
+
         self._batch_mode = False
+        """Flag if batch mode is on. Is only modified for execute_batch. Runs all commands, but doesn't check the proof until the end"""
+
         self._invalid_reason: str | None = None
         self._current_transaction: CommandTransaction | None = None
+        
         self._setup_state: State | None = None
+        """A copy of the state right after the puzzle setup.
+        Used to begin reconstruction"""
+
         self._setup_journal: Journal | None = None
+        """A copy of the journal right after the puzzle setup.
+        Used as the starting point of reconstruction"""
 
         # generating is the generator rollback safety flag
         # if it is False, then no changes have been made to the state, we can safely enter another command without issue
@@ -109,9 +123,18 @@ class ProofEngine:
         # eventually it can be possible to rollback using undo reconstruct logic
         # also see command_flow
         self.generating: bool = True
+        """Whether the engine is in generating mode. 
+        
+        If false, no changes have been made to state, We can safely enter a new command. 
+        
+        If true, any errors must crash because the state and the active generator has been modified.
+        
+        If an error occurs while generating, we must reconstruct"""
 
-        # Staged output becomes a journal delta when the command commits.
         self._pending_step = PendingStep()
+        """Everything created by the current command/batch
+        
+        engine.commit adds them to the journal"""
 
     ### CURRENT TRANSACTION DATA STUFF
     ### ALL ABOUT FIGURING OUT HOW TO CHANGE IT AND STUFF
@@ -231,9 +254,10 @@ class ProofEngine:
             self.command_internal('intialize constraints')
             self.journal.protected_steps += 1
 
+            
             self._setup_state = self.current.copy()
             self._setup_journal = self.journal.copy()
-                    
+            
             self._active_gen = self.main()
             result = next(self._active_gen)
             if isinstance(result, CommandError):
@@ -245,8 +269,6 @@ class ProofEngine:
 
         return self
 
-
-    """The functions that make this whole thing work"""
 
     def commit(self,cmd: str, proof_state: List[str] | None):
         """Commit work to the journal and update state
@@ -311,7 +333,6 @@ class ProofEngine:
         """internal run prepared and commit, used for setup and such"""
         result = self.check_current_document()
         self.commit(cmd,result.goals)
-
 
     def execute_command(self, cmd: str) -> CommandOutcome:
         """Execute one command as a transaction while retaining the legacy prompt API."""
@@ -453,76 +474,91 @@ class ProofEngine:
         self.current.proof_state = result.goals
         return result
 
+    @contextmanager
+    def _batch_scope(self):
+        """Turn on batch mode and turn it off when we are done"""
+        if self._batch_mode == True:            
+            raise RuntimeError('Batch execution is already active, it does not make sense to do a batch in a batch')
+        
+        self._batch_mode = True
+        
+        try:
+            yield
+        finally:
+            self._batch_mode = False
+
+
     def execute_batch(
         self,
         commands: Iterable[str | Tuple[str, int]],
         source_name: str | None = None,
     ) -> str:
-        """Replay commands without Lean checks between commands, then check once."""
-        if self._batch_mode:
-            raise RuntimeError('Batch execution is already active')
-
-        self._batch_mode = True
-        completed = 0
-        command_ranges: List[Tuple[int, int, str, int | None]] = []
-        try:
-            for item in commands:
-                if isinstance(item, tuple):
-                    cmd, line_number = item
-                else:
-                    cmd, line_number = item, None
-                if not cmd.strip():
-                    continue
-
-                lean_start = self.current.lean_file.count('\n')
-                try:
-                    outcome = self.execute_command(cmd)
-                except Exception as error:
-                    if source_name is not None and line_number is not None:
-                        error.add_note(f'{source_name}:{line_number} produced this error.')
-                    raise
-
-                if outcome.status is not CommandStatus.COMMITTED:
-                    error = ValueError(f'Command did not execute: {cmd}')
-                    if source_name is not None and line_number is not None:
-                        error.add_note(f'{source_name}:{line_number} produced this error.')
-                    raise error
-                lean_end = self.current.lean_file.count('\n')
-                command_ranges.append((lean_start, lean_end, cmd, line_number))
-                completed += 1
-
+        """Replay commands one at a time, journal entries are as normal, but skip proof checks until the very end
+        
+        commands should be a iterable of strings
+        
+        If running from a file, you can zip with line numbers and provide a file name in source_name
+        Location of an error will be reported if possible"""
+            
+        with self._batch_scope():
+            completed = 0
+            command_ranges: List[Tuple[int, int, str, int | None]] = []
             try:
-                self.check_current_document()
-            except LeanCheckError as error:
-                if source_name is not None:
-                    for diagnostic in error.diagnostics:
-                        if diagnostic.start_line is None:
-                            continue
-                        for start, end, command, line_number in command_ranges:
-                            if line_number is not None and start <= diagnostic.start_line <= end:
-                                error.add_note(
-                                    f'{source_name}:{line_number}: Lean diagnostic in "{command}": '
-                                    f'{diagnostic.message}'
-                                )
-                                break
-                    error.add_note(
-                        f'Lean rejected the replayed document from {source_name} '
-                        f'after {completed} commands.'
-                    )
-                raise
-            except Exception as error:
-                if source_name is not None:
-                    error.add_note(
-                        f'Lean rejected the replayed document from {source_name} '
-                        f'after {completed} commands.'
-                    )
-                raise
-        except Exception as error:
-            self._invalid_reason = f'batch replay failed: {error}'
-            raise
-        finally:
-            self._batch_mode = False
+                for item in commands:
+                    if isinstance(item, tuple):
+                        cmd, line_number = item
+                    else:
+                        cmd, line_number = item, None
+                    if not cmd.strip():
+                        continue
 
+                    lean_start = self.current.lean_file.count('\n')
+                    try:
+                        outcome = self.execute_command(cmd)
+                    except Exception as error:
+                        if source_name is not None and line_number is not None:
+                            error.add_note(f'{source_name}:{line_number} produced this error.')
+                        raise
+
+                    if outcome.status is not CommandStatus.COMMITTED:
+                        error = ValueError(f'Command did not execute: {cmd}')
+                        if source_name is not None and line_number is not None:
+                            error.add_note(f'{source_name}:{line_number} produced this error.')
+                        raise error
+                    lean_end = self.current.lean_file.count('\n')
+                    command_ranges.append((lean_start, lean_end, cmd, line_number))
+                    completed += 1
+
+                try:
+                    self.check_current_document()
+                except LeanCheckError as error:
+                    if source_name is not None:
+                        for diagnostic in error.diagnostics:
+                            if diagnostic.start_line is None:
+                                continue
+                            for start, end, command, line_number in command_ranges:
+                                if line_number is not None and start <= diagnostic.start_line <= end:
+                                    error.add_note(
+                                        f'{source_name}:{line_number}: Lean diagnostic in "{command}": '
+                                        f'{diagnostic.message}'
+                                    )
+                                    break
+                        error.add_note(
+                            f'Lean rejected the replayed document from {source_name} '
+                            f'after {completed} commands.'
+                        )
+                    raise
+                except Exception as error:
+                    if source_name is not None:
+                        error.add_note(
+                            f'Lean rejected the replayed document from {source_name} '
+                            f'after {completed} commands.'
+                        )
+                    raise
+            except Exception as error:
+                self._invalid_reason = f'batch replay failed: {error}'
+                raise
+            
         return self.terminal_prompt
 
     def undo(self) -> str:
@@ -532,29 +568,40 @@ class ProofEngine:
         return self.terminal_prompt
 
     def reconstruct(self) -> str:
-        """Rebuild proof state and the suspended command flow from committed history."""
+        """Recreate the proof state from the beginning"""
+
+        # TODO, keep track of the last 0 proof level state is and use that rather than going back to the beginning
+        # The longest part of the proof generation is checking, so batch mode will actually make this run pretty quick
+
         if self._setup_state is None or self._setup_journal is None:
             raise RuntimeError('engine setup snapshot is unavailable')
 
+        # get the commands from the journal (does not include the setup)
         commands = list(self.journal.export_commands())
+        # go back to the setup state
         self.current = self._setup_state.copy()
         self.journal = self._setup_journal.copy()
+        # clear any variables
         self._closed_subproofs.clear()
         self._macro_depth = 0
         self._batch_mode = False
         self.proof_level = 0
         self._place_dot = False
-        self.generating = True
-        self._update_pending_step(lambda _pending: PendingStep())
-        self.generating = False
+        with self._generating_scope():
+            self._update_pending_step(lambda _pending: PendingStep())
         self._invalid_reason = None
+        # set the generator to main
         self._active_gen = self.main()
         result = next(self._active_gen)
-        if isinstance(result, CommandError):
+
+        if isinstance(result, CommandError): # this will never happen here
             raise result
+        
         self.terminal_prompt = result
+
         if commands:
             self.execute_batch(commands)
+        
         return self.terminal_prompt
 
     def main(self) -> Generator[str|CommandError,ProofGenerator,None]:
