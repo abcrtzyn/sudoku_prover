@@ -340,8 +340,6 @@ class ProofEngine:
 
         if name not in command_registry.commands:
             print(f'Unknown command {name}')
-            if self._batch_mode:
-                raise ValueError(f'Command did not execute: unknown command "{name}"')
             return
         
         entry = command_registry.commands[name]

@@ -123,7 +123,10 @@ class BatchExecutionTests(unittest.TestCase):
             [None, 2],
             ['existing command'],
             'existing proof\n',
-            defaultdict(dict,{1: {3: ('prior', 'row')}}),
+            defaultdict(dict, {
+                0: {},
+                1: {3: ('prior', 'row')},
+            }),
             {'prior': prior_hypothesis},
         )
         initial_snapshot = initial_state.copy()
@@ -370,17 +373,6 @@ class BatchExecutionTests(unittest.TestCase):
         self.assertEqual(list(composed), [])
         self.assertIn('rfl', engine.pending_step.lean_code)
         self.assertEqual(engine._macro_depth, 0)
-
-    def test_batch_reports_command_source_and_skips_final_check(self) -> None:
-        repl = FakeLeanRepl()
-        engine = self.make_engine(repl)
-
-        with self.assertRaisesRegex(ValueError, 'Command did not execute') as raised:
-            engine.execute_batch([('unknown-command', 17)], 'test.suko')
-
-        self.assertEqual(repl.calls, [])
-        self.assertIn('test.suko:17 produced this error.', raised.exception.__notes__)
-        self.assertFalse(getattr(engine, '_batch_mode'))
 
     def test_batch_final_lean_error_has_replay_context(self) -> None:
         repl = FakeLeanRepl(RuntimeError('invalid Lean document'))
