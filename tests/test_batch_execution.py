@@ -94,6 +94,23 @@ class BatchExecutionTests(unittest.TestCase):
         self.assertEqual(engine.pending_step.lean_code, '')
         self.assertEqual(engine.pending_step.grid_changes, {})
 
+    def test_journal_converts_pending_steps_to_deltas(self) -> None:
+        journal = Journal(state_factory=lambda: State([None]))
+        pending_step = (
+            PendingStep()
+            .with_user_command('fill 0 4')
+            .with_lean_code('fill proof\n')
+            .with_grid_change(0, 4)
+        )
+
+        journal.add(pending_step)
+
+        delta = next(iter(journal))
+        self.assertEqual(delta.user_commands, ['fill 0 4'])
+        self.assertEqual(delta.lean_code, 'fill proof\n')
+        self.assertEqual(delta.grid_changes, {0: 4})
+        self.assertEqual(journal.get_current_state().grid, [4])
+
     def test_pending_step_staging_and_direct_mutation_require_generating(self) -> None:
         engine = self.make_engine()
         engine.stage_elimination_change(2, 3, ('region', 'row'))

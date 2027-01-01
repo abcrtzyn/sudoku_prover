@@ -283,8 +283,7 @@ class ProofEngine:
         self._update_pending_step(
             lambda pending: pending.with_user_command(cmd)
         )
-        delta = self._pending_step.to_delta()
-        self.journal.add(delta)
+        self.journal.add(self._pending_step)
         self.current_proof_state = proof_state
 
         # clear the pending step, back to fresh
@@ -404,9 +403,8 @@ class ProofEngine:
             self.journal.lean_code_after(start_position)
         )
 
-        delta = pending_step.to_delta()
         self.journal.truncate_with_state(start_position, pre_subproof_state)
-        self.journal.add(delta)
+        self.journal.add(pending_step)
         # reset the 'queue'
         self._closed_subproof = None
 

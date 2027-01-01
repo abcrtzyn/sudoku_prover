@@ -229,8 +229,9 @@ class Journal:
         """Return the owned live State; callers should treat it as read-only."""
         return self._current_state
 
-    def add(self, delta: Delta) -> None:
-        """Append a delta and apply it to the current state"""
+    def add(self, step: PendingStep | Delta) -> None:
+        """Convert pending steps to deltas, then append and apply them."""
+        delta = step.to_delta() if isinstance(step, PendingStep) else step
         # add the delta to the state
         self._apply_delta(delta)
         # add the delta to the end of the journal
