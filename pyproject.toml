@@ -24,3 +24,8 @@ leanclient = { git = "https://github.com/abcrtzyn/leanclient.git" }
 
 [tool.hatch.build.targets.wheel]
 packages = ["sudoku_prover_app"]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]

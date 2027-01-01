@@ -1,7 +1,8 @@
 from collections import defaultdict
-import unittest
 from types import SimpleNamespace
 from typing import Any, Dict, List, Mapping, Tuple, cast
+
+import pytest
 
 from sudoku_prover_app.core.constraint_registry import Constraint
 from sudoku_prover_app.core.journal import Journal, PendingStep, State
@@ -22,10 +23,10 @@ class FakeLeanRepl:
         return LeanCheckResult([], [])
 
 
-class BatchExecutionTests(unittest.TestCase):
+class TestBatchExecution:
     def assert_history_projection(self, engine: ProofEngine) -> None:
-        self.assertEqual(engine.current.commands_list, list(engine.journal.commands()))
-        self.assertEqual(engine.current.lean_file, engine.journal.lean_code_file())
+        assert engine.current.commands_list == list(engine.journal.commands())
+        assert engine.current.lean_file == engine.journal.lean_code_file()
 
     def make_engine(self, repl: FakeLeanRepl | None = None) -> ProofEngine:
         engine = cast(Any, ProofEngine.__new__(ProofEngine))
@@ -61,8 +62,8 @@ class BatchExecutionTests(unittest.TestCase):
         engine.command(basic_tactics.rfl.__name__)
         engine.command(basic_tactics.rfl.__name__)
 
-        self.assertEqual(len(repl.calls), 2)
-        self.assertIsNotNone(engine.current_proof_state)
+        assert len(repl.calls) == 2
+        assert engine.current_proof_state is not None
 
     def test_batch_checks_lean_once_after_replay(self) -> None:
         repl = FakeLeanRepl()
@@ -70,9 +71,9 @@ class BatchExecutionTests(unittest.TestCase):
 
         engine.execute_batch([basic_tactics.rfl.__name__, basic_tactics.rfl.__name__])
 
-        self.assertEqual(len(repl.calls), 1)
-        self.assertEqual(engine.current_proof_state, [])
-        self.assertEqual(len(engine.current.commands_list), 2)
+        assert len(repl.calls) == 1
+        assert engine.current_proof_state == []
+        assert len(engine.current.commands_list) == 2
         self.assert_history_projection(engine)
 
     def test_commit_finalizes_pending_step_and_starts_a_fresh_one(self) -> None:
@@ -86,18 +87,15 @@ class BatchExecutionTests(unittest.TestCase):
         engine.commit('fill 0 4', [])
 
         delta = next(iter(engine.journal))
-        self.assertEqual(delta.user_commands, ['fill 0 4'])
-        self.assertEqual(delta.lean_code, 'fill proof\n')
-        self.assertEqual(delta.grid_changes, {0: 4})
-        self.assertEqual(
-            delta.elimination_changes,
-            {1: {4: ('region', 'row')}},
-        )
-        self.assertIs(engine.current, current_state)
+        assert delta.user_commands == ['fill 0 4']
+        assert delta.lean_code == 'fill proof\n'
+        assert delta.grid_changes == {0: 4}
+        assert delta.elimination_changes == {1: {4: ('region', 'row')}}
+        assert engine.current is current_state
         self.assert_history_projection(engine)
-        self.assertEqual(engine.pending_step.user_commands, ())
-        self.assertEqual(engine.pending_step.lean_code, '')
-        self.assertEqual(engine.pending_step.grid_changes, {})
+        assert engine.pending_step.user_commands == ()
+        assert engine.pending_step.lean_code == ''
+        assert engine.pending_step.grid_changes == {}
 
     def test_journal_converts_pending_steps_to_deltas(self) -> None:
         journal = Journal(state_factory=lambda: State([None]))
@@ -111,10 +109,10 @@ class BatchExecutionTests(unittest.TestCase):
         journal.add(pending_step)
 
         delta = next(iter(journal))
-        self.assertEqual(delta.user_commands, ['fill 0 4'])
-        self.assertEqual(delta.lean_code, 'fill proof\n')
-        self.assertEqual(delta.grid_changes, {0: 4})
-        self.assertEqual(journal.get_current_state().grid, [4])
+        assert delta.user_commands == ['fill 0 4']
+        assert delta.lean_code == 'fill proof\n'
+        assert delta.grid_changes == {0: 4}
+        assert journal.get_current_state().grid == [4]
 
     def test_pop_removes_delta_and_invalidates_current_state(self) -> None:
         prior_hypothesis = cast(Constraint, 'prior hypothesis')
@@ -147,20 +145,17 @@ class BatchExecutionTests(unittest.TestCase):
         journal.add(pending_step)
         delta = journal.pop()
 
-        self.assertEqual(delta.user_commands, ['new command'])
-        self.assertEqual(delta.lean_code, 'new proof\n')
-        self.assertEqual(delta.grid_changes, {0: 4, 1: None})
-        self.assertEqual(
-            delta.elimination_changes,
-            {0: {4: ('new', 'column')}, 1: {3: None}},
-        )
-        self.assertEqual(delta.hypotheses_changes, {
+        assert delta.user_commands == ['new command']
+        assert delta.lean_code == 'new proof\n'
+        assert delta.grid_changes == {0: 4, 1: None}
+        assert delta.elimination_changes == {0: {4: ('new', 'column')}, 1: {3: None}}
+        assert delta.hypotheses_changes == {
             'prior': None,
             'new': new_hypothesis,
-        })
-        with self.assertRaisesRegex(ValueError, 'unknown'):
+        }
+        with pytest.raises(ValueError, match='unknown'):
             journal.get_current_state()
-        self.assertEqual(len(journal), 0)
+        assert len(journal) == 0
 
     def test_copy_preserves_history_and_state_independently(self) -> None:
         prior_hypothesis = cast(Constraint, 'prior hypothesis')
@@ -190,21 +185,21 @@ class BatchExecutionTests(unittest.TestCase):
 
         copied = journal.copy()
 
-        self.assertIsNot(copied.get_current_state(), original_state)
-        self.assertEqual(copied.get_current_state(), original_state)
-        self.assertEqual(copied.protected_steps, 1)
-        self.assertEqual(list(copied.commands()), list(journal.commands()))
-        self.assertEqual(len(copied), len(journal))
+        assert copied.get_current_state() is not original_state
+        assert copied.get_current_state() == original_state
+        assert copied.protected_steps == 1
+        assert list(copied.commands()) == list(journal.commands())
+        assert len(copied) == len(journal)
 
         popped_delta = copied.pop()
 
-        with self.assertRaisesRegex(ValueError, 'unknown'):
+        with pytest.raises(ValueError, match='unknown'):
             copied.get_current_state()
-        self.assertEqual(popped_delta.user_commands, ['second'])
-        self.assertNotIn('prior', original_state.hypotheses)
-        self.assertEqual(original_state.grid, [4, 3])
-        self.assertEqual(len(copied), 1)
-        self.assertEqual(len(journal), 2)
+        assert popped_delta.user_commands == ['second']
+        assert 'prior' not in original_state.hypotheses
+        assert original_state.grid == [4, 3]
+        assert len(copied) == 1
+        assert len(journal) == 2
 
     def test_successive_pops_restore_each_prior_delta_state(self) -> None:
         journal = Journal(state_factory=lambda: State([None]))
@@ -223,14 +218,14 @@ class BatchExecutionTests(unittest.TestCase):
 
         second_delta = journal.pop()
 
-        self.assertEqual(second_delta.user_commands, ['second'])
-        with self.assertRaisesRegex(ValueError, 'unknown'):
+        assert second_delta.user_commands == ['second']
+        with pytest.raises(ValueError, match='unknown'):
             journal.get_current_state()
 
         first_delta = journal.pop()
 
-        self.assertEqual(first_delta.user_commands, ['first'])
-        with self.assertRaisesRegex(ValueError, 'unknown'):
+        assert first_delta.user_commands == ['first']
+        with pytest.raises(ValueError, match='unknown'):
             journal.get_current_state()
 
     def test_pop_does_not_cross_protected_history(self) -> None:
@@ -244,11 +239,11 @@ class BatchExecutionTests(unittest.TestCase):
         journal.protected_steps = 1
         state_after_setup = journal.get_current_state().copy()
 
-        with self.assertRaisesRegex(ValueError, 'steps are protected'):
+        with pytest.raises(ValueError, match='steps are protected'):
             journal.pop()
 
-        self.assertEqual(journal.get_current_state(), state_after_setup)
-        self.assertEqual(len(journal), 1)
+        assert journal.get_current_state() == state_after_setup
+        assert len(journal) == 1
 
     def test_pending_step_staging_and_direct_mutation_require_generating(self) -> None:
         engine = self.make_engine()
@@ -257,22 +252,22 @@ class BatchExecutionTests(unittest.TestCase):
         pending_before = engine.pending_step
         engine.generating = False
 
-        with self.assertRaisesRegex(RuntimeError, 'only be staged'):
+        with pytest.raises(RuntimeError, match='only be staged'):
             engine.stage_lean_text('invalid')
-        with self.assertRaisesRegex(RuntimeError, 'only be staged'):
+        with pytest.raises(RuntimeError, match='only be staged'):
             engine.stage_grid_change(0, 1)
-        with self.assertRaisesRegex(RuntimeError, 'only be staged'):
+        with pytest.raises(RuntimeError, match='only be staged'):
             engine.stage_elimination_change(0, 1, ('region', 'row'))
-        with self.assertRaisesRegex(RuntimeError, 'only be staged'):
+        with pytest.raises(RuntimeError, match='only be staged'):
             engine.stage_hypothesis_change('hyp', None)
-        with self.assertRaises(TypeError):
+        with pytest.raises(TypeError):
             engine.pending_step.grid_changes[0] = 1  # type: ignore[index]
-        with self.assertRaises(TypeError):
+        with pytest.raises(TypeError):
             engine.pending_step.elimination_changes[2][3] = None  # type: ignore[index]
-        with self.assertRaises(AttributeError):
+        with pytest.raises(AttributeError):
             engine.pending_step.lean_code = 'invalid'  # type: ignore[misc]
 
-        self.assertEqual(engine.pending_step, pending_before)
+        assert engine.pending_step == pending_before
 
     def test_batch_preserves_nested_subproof_journal_collapse(self) -> None:
         repl = FakeLeanRepl()
@@ -283,9 +278,9 @@ class BatchExecutionTests(unittest.TestCase):
             'test.suko',
         )
 
-        self.assertEqual(len(repl.calls), 1)
-        self.assertEqual(len(engine.journal), 1)
-        self.assertEqual(list(engine.journal.export_commands()), ['have lemma True', 'rfl'])
+        assert len(repl.calls) == 1
+        assert len(engine.journal) == 1
+        assert list(engine.journal.export_commands()) == ['have lemma True', 'rfl']
         self.assert_history_projection(engine)
 
     def test_subproof_pending_step_keeps_parent_changes_and_discards_local_changes(self) -> None:
@@ -304,15 +299,12 @@ class BatchExecutionTests(unittest.TestCase):
 
         engine._collapse_closed_subproof()
 
-        self.assertEqual(engine.current.grid, [1, None])
-        self.assertEqual(engine.current.commands_list, ['have outer', 'rfl'])
-        self.assertEqual(
-            engine.current.lean_file,
-            'have outer := by\nhave local := by\n',
-        )
-        self.assertEqual(len(engine.journal), 1)
+        assert engine.current.grid == [1, None]
+        assert engine.current.commands_list == ['have outer', 'rfl']
+        assert engine.current.lean_file == 'have outer := by\nhave local := by\n'
+        assert len(engine.journal) == 1
         delta = next(iter(engine.journal))
-        self.assertEqual(delta.grid_changes, {0: 1})
+        assert delta.grid_changes == {0: 1}
         self.assert_history_projection(engine)
 
     def test_macro_subproof_restores_parent_changes_in_shared_pending_step(self) -> None:
@@ -325,8 +317,8 @@ class BatchExecutionTests(unittest.TestCase):
                 engine.stage_lean_text('child\n')
                 engine.stage_grid_change(1, 2)
 
-        self.assertEqual(engine.pending_step.lean_code, 'outer\nchild\n')
-        self.assertEqual(engine.pending_step.grid_changes, {0: 1})
+        assert engine.pending_step.lean_code == 'outer\nchild\n'
+        assert engine.pending_step.grid_changes == {0: 1}
 
     def test_batch_collapses_closed_nested_frames_in_order(self) -> None:
         repl = FakeLeanRepl()
@@ -343,15 +335,12 @@ class BatchExecutionTests(unittest.TestCase):
             ]
         )
 
-        self.assertEqual(len(repl.calls), 1)
-        self.assertEqual(len(engine.journal), 2)
-        self.assertEqual(
-            [delta.user_commands for delta in engine.journal],
-            [
+        assert len(repl.calls) == 1
+        assert len(engine.journal) == 2
+        assert [delta.user_commands for delta in engine.journal] == [
                 [f'{have} outer True', f'{have} inner True', rfl],
                 [rfl],
-            ],
-        )
+            ]
 
     def test_macro_composer_runs_scripted_child_without_prompting(self) -> None:
         engine = self.make_engine()
@@ -362,20 +351,20 @@ class BatchExecutionTests(unittest.TestCase):
 
         composed = engine.compose_macro(parent_flow(), [basic_tactics.rfl(engine)])
 
-        self.assertEqual(list(composed), [])
-        self.assertIn('rfl', engine.pending_step.lean_code)
-        self.assertEqual(engine._macro_depth, 0)
+        assert list(composed) == []
+        assert 'rfl' in engine.pending_step.lean_code
+        assert engine._macro_depth == 0
 
     def test_batch_final_lean_error_has_replay_context(self) -> None:
         repl = FakeLeanRepl(RuntimeError('invalid Lean document'))
         engine = self.make_engine(repl)
 
-        with self.assertRaisesRegex(RuntimeError, 'invalid Lean document') as raised:
+        with pytest.raises(RuntimeError, match='invalid Lean document') as raised:
             engine.execute_batch([('rfl', 19)], 'test.suko')
 
-        self.assertEqual(len(repl.calls), 1)
-        self.assertIn('test.suko', '\n'.join(raised.exception.__notes__))
-        self.assertFalse(getattr(engine, '_batch_mode'))
+        assert len(repl.calls) == 1
+        assert 'test.suko' in '\n'.join(raised.value.__notes__)
+        assert not getattr(engine, '_batch_mode')
         self.assert_history_projection(engine)
 
     def test_batch_maps_lean_diagnostics_to_replay_line(self) -> None:
@@ -383,10 +372,10 @@ class BatchExecutionTests(unittest.TestCase):
         repl = FakeLeanRepl(LeanCheckError([diagnostic]))
         engine = self.make_engine(repl)
 
-        with self.assertRaises(LeanCheckError) as raised:
+        with pytest.raises(LeanCheckError) as raised:
             engine.execute_batch([('rfl', 29)], 'test.suko')
 
-        self.assertIn('test.suko:29:', '\n'.join(raised.exception.__notes__))
+        assert 'test.suko:29:' in '\n'.join(raised.value.__notes__)
         self.assert_history_projection(engine)
 
     def test_undo_rebuilds_generator_and_replays_remaining_history(self) -> None:
@@ -399,16 +388,16 @@ class BatchExecutionTests(unittest.TestCase):
         engine.command(command)
         engine.undo()
 
-        self.assertEqual(len(engine.current.commands_list), 1)
-        self.assertEqual(list(engine.journal.export_commands()), [command])
-        self.assertEqual(len(repl.calls), 3)
-        self.assertEqual(engine.current_proof_state, [])
+        assert len(engine.current.commands_list) == 1
+        assert list(engine.journal.export_commands()) == [command]
+        assert len(repl.calls) == 3
+        assert engine.current_proof_state == []
         self.assert_history_projection(engine)
 
         engine.undo()
-        self.assertEqual(engine.current.commands_list, [])
-        self.assertEqual(len(engine.journal), 0)
-        self.assertEqual(engine.current_proof_state, [])
+        assert engine.current.commands_list == []
+        assert len(engine.journal) == 0
+        assert engine.current_proof_state == []
         self.assert_history_projection(engine)
 
     def test_failed_live_check_rolls_back_and_recovers_command_flow(self) -> None:
@@ -425,18 +414,15 @@ class BatchExecutionTests(unittest.TestCase):
         engine = self.make_engine(repl)
         current_state = engine.current
 
-        with self.assertRaisesRegex(RuntimeError, 'invalid Lean document'):
+        with pytest.raises(RuntimeError, match='invalid Lean document'):
             engine.command(basic_tactics.rfl.__name__)
 
-        self.assertEqual(engine.current.commands_list, [])
-        self.assertEqual(engine.pending_step.lean_code, '')
-        self.assertIsNone(engine._invalid_reason)
-        self.assertEqual(engine.current, current_state)
+        assert engine.current.commands_list == []
+        assert engine.pending_step.lean_code == ''
+        assert engine._invalid_reason is None
+        assert engine.current == current_state
         self.assert_history_projection(engine)
-        self.assertEqual(len(repl.calls), 2)
+        assert len(repl.calls) == 2
         engine.command(basic_tactics.rfl.__name__)
-        self.assertEqual(engine.current.commands_list, ['rfl'])
+        assert engine.current.commands_list == ['rfl']
         self.assert_history_projection(engine)
-
-if __name__ == '__main__':
-    unittest.main()

@@ -1,9 +1,10 @@
-import unittest
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import patch
+
+import pytest
 
 from sudoku_prover_app.core.constraint_registry import (
     Constraint,
@@ -35,7 +36,7 @@ class FakeLeanRepl:
         return LeanCheckResult([], [])
 
 
-class ConstraintRegistryTests(unittest.TestCase):
+class TestConstraintRegistry:
     def test_given_and_unique_set_are_parsed_into_typed_data(self) -> None:
         given = constraint_registry.parse_constraint('given3', 'f 3 = 4')
         region = constraint_registry.parse_constraint(
@@ -43,12 +44,12 @@ class ConstraintRegistryTests(unittest.TestCase):
             'UniqueSet f { 0, 1, 2 }',
         )
 
-        self.assertEqual(given.kind, 'Given')
-        self.assertIsInstance(given, basic_tactics.GivenDigit)
-        self.assertEqual((given.cell, given.digit), (3, 4))
-        self.assertEqual(region.kind, 'UniqueSet')
-        self.assertIsInstance(region, basic_tactics.UniqueSet)
-        self.assertEqual(region.cells, frozenset({0, 1, 2}))
+        assert given.kind == 'Given'
+        assert isinstance(given, basic_tactics.GivenDigit)
+        assert (given.cell, given.digit) == (3, 4)
+        assert region.kind == 'UniqueSet'
+        assert isinstance(region, basic_tactics.UniqueSet)
+        assert region.cells == frozenset({0, 1, 2})
 
     def test_unknown_constraint_is_preserved_as_opaque(self) -> None:
         constraint = constraint_registry.parse_constraint(
@@ -56,16 +57,16 @@ class ConstraintRegistryTests(unittest.TestCase):
             'SupportSet f {0, 1} one',
         )
 
-        self.assertEqual(constraint.kind, 'Opaque')
-        self.assertEqual(constraint.lean_code, 'SupportSet f {0, 1} one')
-        self.assertIsInstance(constraint, OpaqueConstraint)
+        assert constraint.kind == 'Opaque'
+        assert constraint.lean_code == 'SupportSet f {0, 1} one'
+        assert isinstance(constraint, OpaqueConstraint)
 
     def test_invalid_given_is_not_silently_kept_as_opaque(self) -> None:
-        with self.assertRaisesRegex(ValueError, 'given constraint'):
+        with pytest.raises(ValueError, match='given constraint'):
             constraint_registry.parse_constraint('bad_given', 'f 3 =')
 
     def test_registered_constraint_without_data_is_rejected(self) -> None:
-        with self.assertRaisesRegex(ValueError, 'Could not parse UniqueSet'):
+        with pytest.raises(ValueError, match='Could not parse UniqueSet'):
             constraint_registry.parse_constraint('bad_region', 'UniqueSet')
 
     def test_duplicate_constraint_types_are_rejected(self) -> None:
@@ -83,29 +84,26 @@ class ConstraintRegistryTests(unittest.TestCase):
 
         registry.register('Test')(TestConstraint)
 
-        with self.assertRaisesRegex(ValueError, 'already registered'):
+        with pytest.raises(ValueError, match='already registered'):
             registry.register('Test')(TestConstraint)
 
     def test_puzzle_and_imported_template_keep_typed_constraints_and_finish_proof(self) -> None:
         template, _ = import_file('Puzzles/NormalSudoku.suko', is_puzzle=False)
         puzzle, _ = import_file('Puzzles/Framework/9x9Easy.suko')
 
-        self.assertEqual(
-            template.finish_proof,
-            'constructor; iterate 27 apply injOn_by_card; decide',
-        )
-        self.assertTrue(puzzle.puzzle_level_constraints)
-        self.assertTrue(puzzle.imported_constraints)
+        assert template.finish_proof == 'constructor; iterate 27 apply injOn_by_card; decide'
+        assert puzzle.puzzle_level_constraints
+        assert puzzle.imported_constraints
         base = puzzle.import_constraints['base']
-        self.assertIsInstance(base, TemplateConstraint)
-        self.assertEqual(base.finish_proof_text, template.finish_proof)
+        assert isinstance(base, TemplateConstraint)
+        assert base.finish_proof_text == template.finish_proof
 
     def test_given_initialization_stages_grid_and_region_eliminations(self) -> None:
         region = constraint_registry.parse_constraint(
             'row1',
             'UniqueSet f {0, 1, 2}',
         )
-        self.assertIsInstance(region, basic_tactics.UniqueSet)
+        assert isinstance(region, basic_tactics.UniqueSet)
         engine = SimpleNamespace(
             puzzle=SimpleNamespace(
                 cell_count=3,
@@ -146,15 +144,12 @@ class ConstraintRegistryTests(unittest.TestCase):
         given.initialize(engine, 'given0')
         region.initialize(engine, 'row1')
 
-        self.assertEqual(engine.pending_step.grid_changes, {0: 2})
-        self.assertEqual(
-            engine.pending_step.elimination_changes,
-            {
+        assert engine.pending_step.grid_changes == {0: 2}
+        assert engine.pending_step.elimination_changes == {
                 1: {2: ('digit_in_region', ('P.row1', 'P.given0'))},
                 2: {2: ('digit_in_region', ('P.row1', 'P.given0'))},
-            },
-        )
-        self.assertIn(':= P.given0', calls[0])
+            }
+        assert ':= P.given0' in calls[0]
 
     def test_finish_dispatch_uses_registered_handler_or_template_proof(self) -> None:
         calls: list[str] = []
@@ -172,10 +167,7 @@ class ConstraintRegistryTests(unittest.TestCase):
         unique_set.finish(engine)
         template.finish(engine)
 
-        self.assertEqual(
-            calls,
-            ['apply injOn_by_card; decide', 'template finish script'],
-        )
+        assert calls == ['apply injOn_by_card; decide', 'template finish script']
 
     def test_template_finish_proof_survives_export_and_reimport(self) -> None:
         template, _ = import_file('Puzzles/NormalSudoku.suko', is_puzzle=False)
@@ -186,7 +178,7 @@ class ConstraintRegistryTests(unittest.TestCase):
             export_file(str(path), template)
             imported, _ = import_file(str(path), is_puzzle=False)
 
-        self.assertEqual(imported.finish_proof, template.finish_proof)
+        assert imported.finish_proof == template.finish_proof
 
     def test_setup_runs_constraint_initializers_and_stores_grouped_hypotheses(self) -> None:
         puzzle, _ = import_file('Puzzles/Framework/9x9Easy.suko')
@@ -199,10 +191,10 @@ class ConstraintRegistryTests(unittest.TestCase):
 
         engine.setup()
 
-        self.assertTrue(any(digit is not None for digit in engine.current.grid))
-        self.assertTrue(engine.current.hypotheses)
-        self.assertTrue(engine.current.eliminations)
-        self.assertEqual(engine.journal.protected_steps, 4)
+        assert any(digit is not None for digit in engine.current.grid)
+        assert engine.current.hypotheses
+        assert engine.current.eliminations
+        assert engine.journal.protected_steps == 4
 
     def test_setup_initializes_givens_before_unique_sets(self) -> None:
         puzzle, _ = import_file('Puzzles/Framework/9x9Easy.suko')
@@ -210,8 +202,8 @@ class ConstraintRegistryTests(unittest.TestCase):
             constraint.kind
             for _, constraint in puzzle.qualified_constraints()
         }
-        self.assertIn('Given', kinds)
-        self.assertIn('UniqueSet', kinds)
+        assert 'Given' in kinds
+        assert 'UniqueSet' in kinds
 
     def test_finish_uses_imported_template_finish_proof(self) -> None:
         puzzle, _ = import_file('Puzzles/Framework/9x9Easy.suko')
@@ -233,11 +225,4 @@ class ConstraintRegistryTests(unittest.TestCase):
         )
         engine.command('finish')
 
-        self.assertIn(
-            'constructor; iterate 27 apply injOn_by_card; decide',
-            fake_repl.documents[-1],
-        )
-
-
-if __name__ == '__main__':
-    unittest.main()
+        assert 'constructor; iterate 27 apply injOn_by_card; decide' in fake_repl.documents[-1]

@@ -1,7 +1,8 @@
-import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
+
+import pytest
 
 from sudoku_prover_app.core.core_types import LeanCheckError
 from sudoku_prover_app.core.lean_repl import LeanLspRepl
@@ -27,7 +28,7 @@ class FakeSfc:
         self.opened = True
 
 
-class LeanLspReplTests(unittest.TestCase):
+class TestLeanLspRepl:
     def test_check_code_returns_goals_and_ignores_unsolved_and_incomplete_diagnostics(self) -> None:
         repl = LeanLspRepl(Path('/tmp/project'))
         sfc = FakeSfc(
@@ -55,10 +56,10 @@ class LeanLspReplTests(unittest.TestCase):
 
         result = repl.check_code('import Test\n\n')
 
-        self.assertEqual(result.goals, ['⊢ True'])
-        self.assertEqual(len(result.diagnostics), 1)
-        self.assertEqual(result.diagnostics[0].message, 'hint')
-        self.assertEqual(sfc.documents, ['import Test\n\n'])
+        assert result.goals == ['⊢ True']
+        assert len(result.diagnostics) == 1
+        assert result.diagnostics[0].message == 'hint'
+        assert sfc.documents == ['import Test\n\n']
 
     def test_check_code_raises_typed_error_for_severity_one_diagnostics(self) -> None:
         repl = LeanLspRepl(Path('/tmp/project'))
@@ -72,12 +73,12 @@ class LeanLspReplTests(unittest.TestCase):
             ],
         )
 
-        with self.assertRaises(LeanCheckError) as raised:
+        with pytest.raises(LeanCheckError) as raised:
             repl.check_code('bad tactic')
 
-        self.assertEqual(len(raised.exception.diagnostics), 1)
-        self.assertEqual(raised.exception.diagnostics[0].start_line, 7)
-        self.assertEqual(raised.exception.diagnostics[0].start_character, 4)
+        assert len(raised.value.diagnostics) == 1
+        assert raised.value.diagnostics[0].start_line == 7
+        assert raised.value.diagnostics[0].start_character == 4
 
     def test_open_and_close_manage_temporary_file_client(self) -> None:
         repl = LeanLspRepl(Path('/tmp/project'))
@@ -103,13 +104,9 @@ class LeanLspReplTests(unittest.TestCase):
             opened = repl.open()
             repl.close()
 
-        self.assertIs(opened, repl)
-        self.assertTrue(sfc.opened)
+        assert opened is repl
+        assert sfc.opened
         clear_temp_file.assert_called_once_with(
             Path('/tmp/project'),
             '/tmp/project/.lean_temp/test.lean',
         )
-
-
-if __name__ == '__main__':
-    unittest.main()

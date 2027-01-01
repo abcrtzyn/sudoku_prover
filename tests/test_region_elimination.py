@@ -1,18 +1,19 @@
-import unittest
 from types import SimpleNamespace
+
+import pytest
 
 from sudoku_prover_app.core.constraint_registry import Constraint, constraint_registry
 from sudoku_prover_app.core.journal import PendingStep
 from sudoku_prover_app.tactics.basic_tactics import GivenDigit, UniqueSet
 
 
-class RegionEliminationTests(unittest.TestCase):
+class TestRegionElimination:
     def make_region(self, cells: set[int]) -> UniqueSet:
         constraint = constraint_registry.parse_constraint(
             'row',
             f'UniqueSet f {{{", ".join(map(str, sorted(cells)))}}}',
         )
-        self.assertIsInstance(constraint, UniqueSet)
+        assert isinstance(constraint, UniqueSet)
         return constraint
 
     def test_stages_eliminations_for_other_cells_in_each_unique_region(self) -> None:
@@ -45,18 +46,11 @@ class RegionEliminationTests(unittest.TestCase):
 
         region.initialize(engine, 'row1')
 
-        self.assertEqual(
-            engine.pending_step.elimination_changes,
-            {
+        assert engine.pending_step.elimination_changes == {
                 1: {'A': ('digit_in_region', ('P.row1', 'P.given0'))},
                 2: {'A': ('digit_in_region', ('P.row1', 'P.given0'))},
-            },
-        )
+            }
 
     def test_malformed_unique_set_is_reported(self) -> None:
-        with self.assertRaisesRegex(ValueError, 'cell numbers'):
+        with pytest.raises(ValueError, match='cell numbers'):
             constraint_registry.parse_constraint('row', 'UniqueSet f {0, x}')
-
-
-if __name__ == '__main__':
-    unittest.main()
