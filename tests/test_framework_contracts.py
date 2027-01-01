@@ -63,6 +63,53 @@ class RegistryTests(unittest.TestCase):
 
 
 class JournalCursorTests(unittest.TestCase):
+    def test_truncate_with_state_discards_history_and_uses_known_state(self) -> None:
+        journal = Journal(
+            [
+                Delta(['first'], 'first proof\n', {}, {}, {}),
+                Delta(['second'], 'second proof\n', {}, {}, {}),
+            ],
+            state_factory=lambda: State([None]),
+        )
+        known_state = State([4], ['before subproof'], 'known proof\n')
+
+        journal.truncate_with_state(1, known_state)
+
+        self.assertEqual(len(journal), 1)
+        self.assertEqual(list(journal.commands()), ['first'])
+        self.assertIs(journal.get_current_state(), known_state)
+        self.assertEqual(journal.get_current_state().grid, [4])
+        self.assertEqual(journal.get_current_state().lean_file, 'known proof\n')
+
+    def test_truncate_with_state_rejects_protected_and_out_of_range_indices(self) -> None:
+        journal = Journal(
+            [Delta(['protected'], '', {}, {}, {})],
+            protected_steps=1,
+            state_factory=lambda: State([]),
+        )
+        known_state = State([])
+
+        with self.assertRaisesRegex(ValueError, 'outside active, unprotected history'):
+            journal.truncate_with_state(0, known_state)
+        with self.assertRaisesRegex(ValueError, 'outside active, unprotected history'):
+            journal.truncate_with_state(2, known_state)
+
+        self.assertEqual(len(journal), 1)
+
+    def test_commands_between_returns_commands_through_history_end(self) -> None:
+        journal = Journal(
+            [
+                Delta(['first'], '', {}, {}, {}),
+                Delta(['second', 'also second'], '', {}, {}, {}),
+            ],
+            state_factory=lambda: State([]),
+        )
+
+        self.assertEqual(
+            journal.commands_between(1),
+            ['second', 'also second'],
+        )
+
     def test_journal_replays_current_state_when_position_changes_and_branches(self) -> None:
         journal = Journal(state_factory=lambda: State([None, None]))
         first = Delta(

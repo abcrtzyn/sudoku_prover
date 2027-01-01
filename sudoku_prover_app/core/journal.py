@@ -295,12 +295,11 @@ class Journal:
         self._position = position
         return self._current_state
 
-    def commands_between(self, start: int, end: int | None = None) -> List[str]:
-        end = self._position if end is None else end
-        self._validate_active_range(start, end)
+    def commands_after(self, start: int) -> List[str]:
+        self._validate_active_range(start)
         return [
             command
-            for delta in self._history[start:end]
+            for delta in self._history[start:]
             for command in delta.user_commands
         ]
 
@@ -312,19 +311,15 @@ class Journal:
         if not self.protected_steps <= start <= len(self._history):
             raise ValueError('journal range is outside active, unprotected history')
 
-    def replace_range(
+    def truncate_with_state(
         self,
-        start: int,
-        delta: Delta,
-        state_before: State,
+        index: int,
+        state: State,
     ) -> None:
-        """Replace an active history range with one collapsed delta."""
-        self._validate_active_range(start, self._position)
-        self._validate_delta_for_state(state_before, delta)
-        self._current_state = state_before
-        del self._history[start:self._position]
-        self._position = start
-        self.add(delta)
+        """Truncate history at an index and use the known state at that boundary."""
+        self._validate_active_range(index)
+        del self._history[index:]
+        self._current_state = state
     
     def pop(self) -> Delta:
         """Pop the last delta off the journal"""

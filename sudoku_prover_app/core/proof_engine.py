@@ -467,13 +467,12 @@ class ProofEngine:
             pre_subproof_state = self._closed_subproof.start_snapshot
             pending_step = self._closed_subproof.pending_step.with_proof_history(
                 self.journal.commands_between(start_position),
-                self.journal.lean_code_between(start_position)
+                self.journal.lean_code_after(start_position)
             )
             
-            proof_state = self.current_proof_state
             delta = pending_step.to_delta()
+            self.journal.truncate_with_state(start_position, pre_subproof_state)
             self.journal.add(delta)
-            self.journal.replace_range(start_position,delta,pre_subproof_state,proof_state)
             # reset the 'queue'
             self._closed_subproof = None
 
