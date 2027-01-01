@@ -45,6 +45,12 @@ The program has a few commands
 
 - `sudoku edit [file]` will open up the editor and allow you to create a puzzle. It is not implemented yet. It will allow for the placement of cells on a grid and be able to add constraints through drawing or selecting. `--blank` or `-b` starts from a blank puzzle with no cells (no file input needed), `--template` or `-t` starts from the given template file, useful if you want to add on top of an existing 9x9 normal sudoku rules apply puzzle.
 
+## Testing
+
+All puzzles in Puzzles/ should be complete. They can all be tested with `tests/verify_puzzle_bank.sh`
+
+Python code has some tests, run `pytest` to test the Python framework.
+
 ## Implemented constraints
 
 Generally, unique regions (rows, columns, boxes) are implemented in both Lean and python.

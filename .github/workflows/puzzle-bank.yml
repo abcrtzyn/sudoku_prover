@@ -1,0 +1,41 @@
+name: Puzzle Proof Bank
+
+on:
+  pull_request:
+    paths:
+      - 'sudoku_prover_app/**'
+      - 'Puzzles/**/*.suko'
+      - 'Puzzles/*.suko'
+      - 'Puzzles/**/*.lean'
+      - 'Puzzles/*.lean'
+      - 'SudokuProverLogic/**'
+      - 'SudokuProverLogic.lean'
+      - 'lakefile.toml'
+      - 'lake-manifest.json'
+      - 'lean-toolchain'
+      - 'pyproject.toml'
+      - 'uv.lock'
+      - 'tests/verify_puzzle_bank.sh'
+      - '.github/workflows/lean_action_ci.yml'
+      - '.github/workflows/puzzle-bank.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-puzzles:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - uses: astral-sh/setup-uv@v6
+      - uses: leanprover/lean-action@v1
+        with:
+          build: false
+          test: false
+      - run: uv sync --locked --group dev
+      - name: Verify the puzzle proof bank
+        run: uv run bash tests/verify_puzzle_bank.sh
