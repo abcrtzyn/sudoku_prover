@@ -323,10 +323,13 @@ class Journal:
             yield from delta.user_commands
 
     def lean_code_file(self) -> str:
+        """returns the whole line code file"""
+        # return self._current_state.lean_file
         return ''.join(delta.lean_code for delta in self._history)
 
 
     def commands_after(self, start: int) -> List[str]:
+        """Get the commands from the start index to the end of the journal"""
         self._validate_active_range(start)
         return [
             command
@@ -335,6 +338,7 @@ class Journal:
         ]
 
     def lean_code_after(self, start: int) -> str:
+        """Get the lean code from the start index to the end of the journal"""
         self._validate_active_range(start)
         return ''.join(delta.lean_code for delta in self._history[start:])
 
@@ -343,7 +347,7 @@ class Journal:
             raise ValueError('journal range is outside active, unprotected history')
 
     def pop(self) -> Delta:
-        """Undo and remove the last delta from the journal."""
+        """Undo and remove the last delta from the journal. Use delta invers to recreate state"""
         if len(self._history) <= self.protected_steps:
             raise ValueError('Could not pop from journal, steps are protected or list is empty')
         delta = self._history.pop()
@@ -352,6 +356,7 @@ class Journal:
         return delta
 
     def copy(self) -> Journal:
+        """make a copy of the journal, not used yet, but here if needed"""
         history, current_state = deepcopy((self._history, self._current_state))
         copied = Journal(lambda: current_state)
         copied._state_factory = self._state_factory
