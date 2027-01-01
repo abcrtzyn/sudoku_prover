@@ -1,5 +1,0 @@
-{
-    "chat.disableAIFeatures": false,
-    "chat.agent.enabled": true,
-    "python.analysis.languageServerMode": "default"
-}

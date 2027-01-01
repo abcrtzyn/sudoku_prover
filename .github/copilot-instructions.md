@@ -1,2 +1,0 @@
-- Read-Only Zone: Never edit .lean files, only read them to verify theorem names and arguments.
-- Golden Rule for UI: Keep all UI code strictly decoupled. The UI should only construct commands or call the command system, never format raw Lean strings directly.
