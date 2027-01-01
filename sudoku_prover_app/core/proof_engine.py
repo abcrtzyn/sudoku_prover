@@ -517,6 +517,22 @@ class ProofEngine:
         # TODO, keep track of the last 0 proof level state is and use that rather than going back to the beginning
         # The longest part of the proof generation is checking, so batch mode will actually make this run pretty quick
         # so this todo might just be a forever todo.
+        
+        current_journal_steps = len(self.journal)
+
+        # BE VERY WARY ABOUT THIS STEP HERE,
+        # closing the generator causes all context managers and finally clauses to close
+        # the one I came upon is that active subproofs close and add subproof info
+        # if there are future (harder) undo bugs happen, we should add a deletion flag that close subproof and others checks to just stop processing
+        # for now, I think ignoring the consequences will be fine
+        # I have been informed that GeneratorExit is the exception type that we can catch and ignore, but that doesn't stop a finally, options are open
+
+        # clear the active gen and then ignore whatever it comes up with.
+        self._active_gen.close()
+        del self._active_gen
+        
+        # checking one important variable for changes, just as a safety
+        assert len(self.journal) == current_journal_steps, 'Deleting the active gen in reconstruction has changed the journal, this is a serious bug'
 
         # get the commands from the journal (not including protected steps)
         commands = list(self.journal.export_commands())
