@@ -39,7 +39,7 @@ It runs the python file in `sudoku_prover_app/main.py`, meaning you can run it h
 
 The program has a few commands
 
-- `sudoku solve [file]` will replay whatever proof is in the file, then open the solving interface. Replay checks the accumulated proof with Lean once; commands entered interactively are checked after each step. `--fresh` or `-f` lets you start with an empty proof. `--continue` or `-c` is default.
+- `sudoku solve [file]` will replay whatever proof is in the file, then open the solving interface. Replay checks the accumulated proof with Lean once; commands entered interactively are checked after each step. `--fresh` or `-f` lets you start with an empty proof. `--continue` or `-c` is default. Use `--headless` to not open the GUI and use the terminal UI instead. Usually for testing purposes.
 
 - `sudoku verify [file]` will replay the proof and check it with Lean once to determine whether it is complete and correct. Once there are many puzzles with many constraints, this will be used as a testing system.
 

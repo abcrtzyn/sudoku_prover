@@ -9,7 +9,7 @@ from sudoku_prover_app.io.file_parser import import_file
 import sudoku_prover_app.tactics # pyright: ignore[reportUnusedImport]
 
 
-def solve(file_name: str, cont: bool):
+def solve(file_name: str, cont: bool, headless: bool):
     """Begin solving the puzzle in the file given by file_name using the UI. 
     If cont, continue from where the proof left off, otherwise, start with no proof steps"""
     
@@ -21,10 +21,13 @@ def solve(file_name: str, cont: bool):
 
         if cont:
             engine.execute_batch(proof_text, file_name)
-
-        print('starting up the UI')
-        from sudoku_prover_app.ui import solver_ui # This keeps arcade from trying to run for other commands like verify
-        solver_ui.main(puzzle, engine)
+        if headless:
+            from sudoku_prover_app.ui import terminal_ui
+            terminal_ui.main(puzzle, engine)
+        else:
+            print('starting up the UI')
+            from sudoku_prover_app.ui import solver_ui # This keeps arcade from trying to run for other commands like verify
+            solver_ui.main(puzzle, engine)
 
 
 def verify(file_name: str):
@@ -81,6 +84,7 @@ def main():
     group = solve_parser.add_mutually_exclusive_group()
     group.add_argument("-c","--continue",action="store_true",dest="cont",default=True,help="Continue from end of the proof text (Default)")
     group.add_argument("-f","--fresh",action="store_false",dest="cont",help="Start the proof from the beginning")
+    solve_parser.add_argument('--headless',action="store_true",help="Start solve with no ui, for testing one command at a time or the ProofEngine Controls like undo")
     # verify
     verify_parser = subparsers.add_parser("verify",parents=[req_file_parser],help="Check the proof text of the puzzle") # pyright: ignore[reportUnusedVariable]
     # edit
@@ -92,7 +96,7 @@ def main():
     args = parser.parse_args()
 
     if args.command == 'solve':
-        solve(args.file,args.cont)
+        solve(args.file,args.cont,args.headless)
     elif args.command == 'verify':
         verify(args.file)
     elif args.command == 'edit':
