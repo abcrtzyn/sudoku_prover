@@ -132,6 +132,8 @@ class ProofEngine:
         self._header_state: State
         """The state immediately after setup, used as the starting point of reconstruction"""
 
+        self._finished: bool = False
+
     ### CURRENT TRANSACTION DATA STUFF
     ### ALL ABOUT FIGURING OUT HOW TO CHANGE IT AND STUFF
     ### STUFF STUFF STUFF...
@@ -858,7 +860,6 @@ apply xin"""
 
             self.proof_level -= 3
 
-
             # proof complete
             # print(self.repl.full_text)
 
@@ -869,8 +870,22 @@ apply xin"""
             #     print(diag['fullRange'],diag['range'])
             #     print(diag['message'])
 
+            self._finished = True
+
             # raise Exception()
             return
 
 
         return run
+
+    def is_finished(self):
+        """Returns if the proof is finished, requires that the finish tactic has been completed and there are no diagnostics"""
+        assert not self.generating, "should not be generating when running the is_finished function"
+
+        result = self.check_current_document()
+        if len(result.goals) == 0 and len(result.diagnostics) == 0 and self._finished:
+            return True
+        
+        return False
+
+        

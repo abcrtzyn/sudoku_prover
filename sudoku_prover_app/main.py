@@ -37,17 +37,16 @@ def verify(file_name: str):
 
         print('running through the proof')
         engine.execute_batch(proof_text, file_name)
-        
-        if engine.count_goals() != 0:
+
+        if engine.is_finished():
+            print('the proof is correct')
+        else:
             print("the proof looks incomplete")
             print("ended with the following proof state")
             print(engine.current.grid)
+            print(engine.current.hypotheses)
             print(engine.current_proof_state)
             exit(2)
-    
-
-    # proof succeded here, yay
-    print('the proof is correct')
 
 
 def edit(file_name: str, start_blank: bool, template: bool):
