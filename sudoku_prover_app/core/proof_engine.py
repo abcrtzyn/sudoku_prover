@@ -101,7 +101,7 @@ class ProofEngine:
 
         self._macro_depth = 0
 
-        self._closed_subproof: CloseSubproofInfo | None
+        self._closed_subproof: CloseSubproofInfo | None = None
         """the outermost subproof to be closed when the current command finishes"""
 
         self._batch_mode = False

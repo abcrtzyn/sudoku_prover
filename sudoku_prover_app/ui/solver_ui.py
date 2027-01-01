@@ -140,7 +140,7 @@ class SudokuWindow(arcade.Window):
 
                 self.refresh_candidate_text(cell)
 
-            proof_state = self.engine.current.proof_state
+            proof_state = self.engine.current_proof_state
             
 
             if proof_state:
