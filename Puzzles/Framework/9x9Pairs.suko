@@ -2,8 +2,9 @@ METADATA
 name "18 clue tough"
 description "this is the 18 clue tough from Andrew Stuart Sudoku Wiki"
 DEFINITION
-template "Puzzles/NormalSudoku.suko"
 symbols "Symbols9"
+imported_constraints
+- base     "Puzzles/NormalSudoku.suko"
 constraints
 - given1   "f  1 = 3"
 - given5   "f  5 = 7"
