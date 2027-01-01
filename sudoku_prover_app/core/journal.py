@@ -237,7 +237,7 @@ class Journal:
             },
             inverse_elimination_changes={
                 cell: {
-                    digit: state.eliminations.get(cell, {}).get(digit)
+                    digit: state.eliminations[cell].get(digit)
                     for digit in changes
                 }
                 for cell, changes in step.elimination_changes.items()
@@ -303,8 +303,6 @@ class Journal:
                 if reason is None:
                     if cell in state.eliminations:
                         state.eliminations[cell].pop(digit, None)
-                        if not state.eliminations[cell]:
-                            del state.eliminations[cell]
                 else:
                     state.eliminations[cell][digit] = reason
         # make changes to the hypotheses

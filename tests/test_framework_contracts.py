@@ -10,7 +10,11 @@ from sudoku_prover_app.core.tactic_registry import CommandRegistry
 class ArgumentParserTests(unittest.TestCase):
     def setUp(self) -> None:
         self.engine = SimpleNamespace(
-            puzzle=SimpleNamespace(cell_count=16, symbols_python=[1, 2, 3, 4])
+            puzzle=SimpleNamespace(
+                cell_count=16,
+                symbols=[1, 2, 3, 4],
+                symbols_python=[1, 2, 3, 4],
+            )
         )
 
     def test_required_arguments_report_missing_invalid_and_extra_values(self) -> None:

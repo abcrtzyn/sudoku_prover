@@ -340,6 +340,8 @@ class ProofEngine:
 
         if name not in command_registry.commands:
             print(f'Unknown command {name}')
+            if self._batch_mode:
+                raise ValueError(f'Command did not execute: unknown command "{name}"')
             return
         
         entry = command_registry.commands[name]
@@ -377,8 +379,12 @@ class ProofEngine:
             # pretend like there are no goals
             goals = []
         else:
-            check_result = self.check_current_document()
-            goals = check_result.goals
+            try:
+                check_result = self.check_current_document()
+                goals = check_result.goals
+            except Exception:
+                self.reconstruct()
+                raise
 
         # this code is good, lets commit it
         self.commit(cmd, goals)

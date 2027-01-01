@@ -3,51 +3,59 @@ from types import SimpleNamespace
 
 from sudoku_prover_app.core.constraint_registry import Constraint, constraint_registry
 from sudoku_prover_app.core.journal import PendingStep
-from sudoku_prover_app.tactics.basic_tactics import UniqueSet, region_eliminate
+from sudoku_prover_app.tactics.basic_tactics import GivenDigit, UniqueSet
 
 
 class RegionEliminationTests(unittest.TestCase):
-    def make_region(self, name: str, cells: set[int], order: int) -> UniqueSet:
-        constraint = constraint_registry.parse(
-            name,
+    def make_region(self, cells: set[int]) -> UniqueSet:
+        constraint = constraint_registry.parse_constraint(
+            'row',
             f'UniqueSet f {{{", ".join(map(str, sorted(cells)))}}}',
-            order,
         )
         self.assertIsInstance(constraint, UniqueSet)
         return constraint
 
-    def make_engine(
-        self,
-        hypotheses: list[Constraint],
-        puzzle_constraints: list[Constraint],
-    ):
-        return SimpleNamespace(
-            current=SimpleNamespace(hypotheses={'UniqueSet': hypotheses}),
-            puzzle=SimpleNamespace(constraints_by_kind={'UniqueSet': puzzle_constraints}),
+    def test_stages_eliminations_for_other_cells_in_each_unique_region(self) -> None:
+        region = self.make_region({0, 1, 2})
+        given = GivenDigit('f 0 = A', 0, 'A')
+        engine = SimpleNamespace(
+            puzzle=SimpleNamespace(
+                qualified_constraints=lambda: iter([
+                    ('given0', given),
+                    ('row1', region),
+                ]),
+                symbols=['A', 'B', 'C', 'D'],
+            ),
             pending_step=PendingStep(),
         )
-
-    def test_stages_eliminations_for_other_cells_in_each_unique_region(self) -> None:
-        engine = self.make_engine(
-            [self.make_region('row', {0, 1, 2}, 0)],
-            [self.make_region('column', {2, 3, 5}, 1)],
+        engine.stage_elimination_change = (
+            lambda cell, digit, reason: setattr(
+                engine,
+                'pending_step',
+                engine.pending_step.with_elimination_change(cell, digit, reason),
+            )
+        )
+        engine.stage_hypothesis_change = (
+            lambda name, constraint: setattr(
+                engine,
+                'pending_step',
+                engine.pending_step.with_hypothesis_change(name, constraint),
+            )
         )
 
-        region_eliminate(engine, 2, 'A')
+        region.initialize(engine, 'row1')
 
         self.assertEqual(
             engine.pending_step.elimination_changes,
             {
-                0: {'A': ('digit_in_region', (2, 'row', 'c2'))},
-                1: {'A': ('digit_in_region', (2, 'row', 'c2'))},
-                3: {'A': ('digit_in_region', (2, 'column', 'c2'))},
-                5: {'A': ('digit_in_region', (2, 'column', 'c2'))},
+                1: {'A': ('digit_in_region', ('P.row1', 'P.given0'))},
+                2: {'A': ('digit_in_region', ('P.row1', 'P.given0'))},
             },
         )
 
     def test_malformed_unique_set_is_reported(self) -> None:
         with self.assertRaisesRegex(ValueError, 'cell numbers'):
-            constraint_registry.parse('row', 'UniqueSet f {0, x}', 0)
+            constraint_registry.parse_constraint('row', 'UniqueSet f {0, x}')
 
 
 if __name__ == '__main__':

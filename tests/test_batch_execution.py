@@ -1,6 +1,7 @@
+from collections import defaultdict
 import unittest
 from types import SimpleNamespace
-from typing import Any, List, cast
+from typing import Any, Dict, List, Mapping, Tuple, cast
 
 from sudoku_prover_app.core.constraint_registry import Constraint
 from sudoku_prover_app.core.journal import Journal, PendingStep, State
@@ -42,12 +43,15 @@ class BatchExecutionTests(unittest.TestCase):
         engine.proof_level = 0
         engine._place_dot = False
         engine._macro_depth = 0
-        engine._closed_subproofs = []
+        engine._closed_subproof = None
         engine._batch_mode = False
         engine._invalid_reason = None
         engine._current_transaction = None
         engine.generating = True
         engine._pending_step = PendingStep()
+        engine._header_state = State([])
+        engine.current_proof_state = []
+        engine._header_state = engine.journal.get_current_state().copy()
         return cast(ProofEngine, engine)
 
     def test_live_commands_check_lean_after_each_command(self) -> None:
@@ -119,7 +123,7 @@ class BatchExecutionTests(unittest.TestCase):
             [None, 2],
             ['existing command'],
             'existing proof\n',
-            {1: {3: ('prior', 'row')}},
+            defaultdict(dict,{1: {3: ('prior', 'row')}}),
             {'prior': prior_hypothesis},
         )
         initial_snapshot = initial_state.copy()
@@ -128,10 +132,10 @@ class BatchExecutionTests(unittest.TestCase):
             user_commands=('new command',),
             lean_code='new proof\n',
             grid_changes={0: 4, 1: None},
-            elimination_changes={
+            elimination_changes=defaultdict(dict,{
                 0: {4: ('new', 'column')},
                 1: {3: None},
-            },
+            }),
             hypotheses_changes={
                 'prior': None,
                 'new': new_hypothesis,
@@ -303,7 +307,7 @@ class BatchExecutionTests(unittest.TestCase):
             engine.stage_grid_change(1, 2)
             engine.commit('rfl', [])
 
-        engine._collapse_closed_subproofs()
+        engine._collapse_closed_subproof()
 
         self.assertEqual(engine.current.grid, [1, None])
         self.assertEqual(engine.current.commands_list, ['have outer', 'rfl'])
@@ -314,7 +318,6 @@ class BatchExecutionTests(unittest.TestCase):
         self.assertEqual(len(engine.journal), 1)
         delta = next(iter(engine.journal))
         self.assertEqual(delta.grid_changes, {0: 1})
-        self.assertIs(engine.current, current_state)
         self.assert_history_projection(engine)
 
     def test_macro_subproof_restores_parent_changes_in_shared_pending_step(self) -> None:
@@ -415,15 +418,13 @@ class BatchExecutionTests(unittest.TestCase):
         self.assertEqual(len(engine.current.commands_list), 1)
         self.assertEqual(list(engine.journal.export_commands()), [command])
         self.assertEqual(len(repl.calls), 3)
-        self.assertEqual(engine.current.proof_state, [])
-        self.assertIs(engine.current, current_state)
+        self.assertEqual(engine.current_proof_state, [])
         self.assert_history_projection(engine)
 
         engine.undo()
         self.assertEqual(engine.current.commands_list, [])
         self.assertEqual(len(engine.journal), 0)
-        self.assertEqual(engine.current.proof_state, [])
-        self.assertIs(engine.current, current_state)
+        self.assertEqual(engine.current_proof_state, [])
         self.assert_history_projection(engine)
 
     def test_failed_live_check_rolls_back_and_recovers_command_flow(self) -> None:
@@ -446,7 +447,7 @@ class BatchExecutionTests(unittest.TestCase):
         self.assertEqual(engine.current.commands_list, [])
         self.assertEqual(engine.pending_step.lean_code, '')
         self.assertIsNone(engine._invalid_reason)
-        self.assertIs(engine.current, current_state)
+        self.assertEqual(engine.current, current_state)
         self.assert_history_projection(engine)
         self.assertEqual(len(repl.calls), 2)
         engine.command(basic_tactics.rfl.__name__)

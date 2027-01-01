@@ -175,7 +175,7 @@ def cell_cases(engine: ProofEngine, cell: int):
             # we know the order of these cases, it's exactly the order of the symbols
             for digit in engine.puzzle.symbols:
                 engine.place_dot()
-                if cell in engine.current.eliminations and digit in engine.current.eliminations[cell]:
+                if digit in engine.current.eliminations[cell]:
                     generate_elimination_proof(engine,cell,digit,'h')
                     # TODO we also need to check for accepting cases, not yet
                 else:
@@ -274,7 +274,7 @@ def naked_single(engine: ProofEngine,cell: int):
     yield lambda: None
 
     # first find the digit to fill (check that all digits but one are eliminated)
-    if cell not in engine.current.eliminations:
+    if not engine.current.eliminations[cell]:
         # definetely not able to eliminate the candidates
         raise ValueError(f'cell {cell} has more than one candidate, can not do naked_single')
     elims = engine.current.eliminations[cell]

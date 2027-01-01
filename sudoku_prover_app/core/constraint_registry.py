@@ -70,7 +70,7 @@ class ConstraintRegistry:
         word = lean_code.split(' ',1)[0]
         cls = self.constraint_types.get(word)
         if cls is None:
-            if re.fullmatch(r'\s*f\s+(\d+)\s*=\s*([^\s]+)\s*', lean_code):
+            if re.match(r'\s*f\s+', lean_code):
                 cls = self.constraint_types['Given']
             else:
                 cls = self.constraint_types['Opaque']
@@ -105,29 +105,18 @@ class ConstraintRegistry:
 constraint_registry = ConstraintRegistry()
 
 
+@constraint_registry.register("Opaque")
 @dataclass(frozen=True)
 class OpaqueConstraint(Constraint):
-    constraint_kind: ClassVar[str] = 'Opaque'
+    @classmethod
+    def parse(cls, lean_code: str) -> "OpaqueConstraint":
+        return cls(lean_code)
 
-    # @classmethod
-    # def parse(
-    #     cls,
-    #     name: str,
-    #     lean_code: str,
-    #     order: int,
-    #     proof_reference: str,
-    # ) -> OpaqueConstraint:
-    #     parts = lean_code.strip().split(maxsplit=1)
-    #     kind = parts[0] if parts else 'Opaque'
-    #     return cls(
-    #         name,
-    #         kind,
-    #         lean_code,
-    #         lean_code,
-    #         proof_reference,
-    #         order,
-    #         opaque=True,
-    #     )
+    def initialize(self, engine: ProofEngine, hyp_name: str) -> None:
+        return
+
+    def finish(self, engine: ProofEngine) -> None:
+        return
 
 
 @constraint_registry.register("Template")
