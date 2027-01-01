@@ -23,3 +23,15 @@ constraints
 - given9 "f 9 = 4"
 - given11 "f 11 = 3"
 - given13 "f 13 = 1"
+PROOF
+naked_single 5
+naked_single 1
+naked_single 0
+naked_single 3
+naked_single 7
+naked_single 8
+naked_single 10
+naked_single 12
+naked_single 14
+naked_single 15
+finish
