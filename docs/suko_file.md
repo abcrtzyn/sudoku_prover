@@ -1,5 +1,7 @@
 ## Suko File Format
 
+This document contains information about the Suko File Format
+
 The suko file format is meant to be a human readable format that stores puzzle information and proof information.
 
 Suko files can import a collection of predefined constraints for puzzles that use very similar constraints like normal 9x9 sudoku grid
