@@ -1,6 +1,5 @@
 
 from contextlib import contextmanager
-from copy import deepcopy
 from dataclasses import dataclass
 import functools
 from typing import Any, Callable, Concatenate, Generator, Iterable, List, ParamSpec, Tuple, cast
@@ -42,21 +41,21 @@ word_to_number = {
 }
 
 
-@dataclass
+@dataclass(frozen=True)
 class CloseSubproofInfo:
-    start_delta: int
+    start_position: int
     start_snapshot: State
     pending_step: PendingStep
 
 
 @dataclass
 class CommandTransaction:
-    current: State
-    journal: Journal
+    current_proof_state: List[str]
+    journal_position: int
     pending_step: PendingStep
     proof_level: int
     place_dot: bool
-    closed_subproofs: List[CloseSubproofInfo]
+    closed_subproof: CloseSubproofInfo | None
     macro_depth: int
     terminal_prompt: str
     generating: bool
@@ -89,7 +88,9 @@ class ProofEngine:
         self.terminal_prompt: str
         """The current prompt seen from the terminal UI"""
 
-        self.journal: Journal = Journal(None)
+        self.journal: Journal = Journal(
+            state_factory=lambda: State([None] * self.puzzle.cell_count)
+        )
         """The thing that keeps track of all the completed proof steps"""
 
         self.proof_level = 0
@@ -99,23 +100,18 @@ class ProofEngine:
         """Whether to place a dot on the next line of Lean code. Set using engine.place_dot(), reset after using engine.tactic()"""
 
         self._macro_depth = 0
-        self._closed_subproofs: List[CloseSubproofInfo] = []
-        """List of subproofs to be closed when the current command finishes"""
+
+        self._closed_subproof: CloseSubproofInfo | None
+        """the outermost subproof to be closed when the current command finishes"""
 
         self._batch_mode = False
         """Flag if batch mode is on. Is only modified for execute_batch. Runs all commands, but doesn't check the proof until the end"""
 
         self._invalid_reason: str | None = None
         self._current_transaction: CommandTransaction | None = None
-        
-        self._setup_state: State | None = None
-        """A copy of the state right after the puzzle setup.
-        Used to begin reconstruction"""
 
-        self._setup_journal: Journal | None = None
-        """A copy of the journal right after the puzzle setup.
-        Used as the starting point of reconstruction"""
-
+        self.current_proof_state: List[str] = []
+        """The current Lean proof state, just whatever lean spits back for goals basically"""
         # generating is the generator rollback safety flag
         # if it is False, then no changes have been made to the state, we can safely enter another command without issue
         # if it is True, any errors must crash because they have modified the state of the active generator.
@@ -201,6 +197,17 @@ class ProofEngine:
             lambda pending: pending.with_hypothesis_change(name, constraint)
         )
 
+    @property
+    def current(self) -> State:
+        """Read the Journal-owned current state."""
+        return self.journal.get_current_state()
+
+
+    def count_goals(self):
+        return len(self.current_proof_state)
+
+    
+    
     def setup(self):
         """Set up the lean file, and the state variable we are working on
         
@@ -208,8 +215,6 @@ class ProofEngine:
         
         But also initializing all the puzzle constraints"""
         self.repl.open()
-
-        self.current = State([None] * self.puzzle.cell_count)
 
         try:
             self.generating = True
@@ -255,9 +260,6 @@ class ProofEngine:
             self.journal.protected_steps += 1
 
             
-            self._setup_state = self.current.copy()
-            self._setup_journal = self.journal.copy()
-            
             self._active_gen = self.main()
             result = next(self._active_gen)
             if isinstance(result, CommandError):
@@ -270,16 +272,18 @@ class ProofEngine:
         return self
 
 
-    def commit(self,cmd: str, proof_state: List[str] | None):
-        """Commit work to the journal and update state
+    def commit(self,cmd: str, proof_state: List[str]):
+        """Commit pending step to the journal
+
+        Add the user command run to the pending step, add the delta to the journal"""
         
-        Add the user command run to the pending step, add the delta to the journal and current state"""
         self._update_pending_step(
             lambda pending: pending.with_user_command(cmd)
         )
-        delta = self._pending_step.to_delta(self.current)
+        delta = self._pending_step.to_delta()
         self.journal.add(delta)
-        self.current.add_delta(delta,proof_state)
+        self.current_proof_state = proof_state
+
         # clear the pending step, back to fresh
         self._update_pending_step(lambda _pending: PendingStep())
         # we are no longer generating
@@ -287,12 +291,12 @@ class ProofEngine:
 
     def _capture_command_transaction(self) -> CommandTransaction:
         return CommandTransaction(
-            self.current.copy(),
-            self.journal.copy(),
+            self.current_proof_state,
+            len(self.journal),
             self.pending_step.copy(),
             self.proof_level,
             self._place_dot,
-            deepcopy(self._closed_subproofs),
+            self._closed_subproof,
             self._macro_depth,
             self.terminal_prompt,
             self.generating,
@@ -301,14 +305,13 @@ class ProofEngine:
 
     def _rollback_command_transaction(self, transaction: CommandTransaction) -> None:
         self.generating = True
-        self.current = transaction.current.copy()
-        self.journal = transaction.journal.copy()
+        self.journal.restore_position(transaction.journal_position)
         self._update_pending_step(
             lambda _pending: transaction.pending_step.copy()
         )
         self.proof_level = transaction.proof_level
         self._place_dot = transaction.place_dot
-        self._closed_subproofs = deepcopy(transaction.closed_subproofs)
+        self._closed_subproof = transaction.closed_subproof
         self._macro_depth = transaction.macro_depth
         self.terminal_prompt = transaction.terminal_prompt
         self._batch_mode = transaction.batch_mode
@@ -400,6 +403,7 @@ class ProofEngine:
                     return
                 case 'print-state':
                     print(self.current)
+                    print(self.current_proof_state)
                     return
                 case _:
                     raise NotImplementedError(f'no implementation for ui command "{name}"')
@@ -441,37 +445,42 @@ class ProofEngine:
             return
 
         if self._batch_mode:
-            goals = None
+            goals = []
         else:
             check_result = self.check_current_document()
             goals = check_result.goals
         # this code is good, lets commit it
         self.commit(cmd, goals)
 
-        self._collapse_closed_subproofs()
+        self._collapse_closed_subproof()
 
         return self.terminal_prompt
 
-    def _collapse_closed_subproofs(self) -> None:
-        while self._closed_subproofs:
-            closed_subproof = self._closed_subproofs.pop(0)
-            start_delta = closed_subproof.start_delta
-            pre_subproof_state = closed_subproof.start_snapshot
-            proof = self.journal.pop_subproof(start_delta)
-            pending_step = closed_subproof.pending_step.with_proof_history(
-                proof.commands(),
-                proof.lean_code_file(),
+    def _collapse_closed_subproof(self) -> None:
+        """Collapses deltas for closed subproofs.
+
+        Takes commands and lean code from the committed deltas but uses the grid, eliminations, hypotheses from the subproof info
+        """
+        
+        if self._closed_subproof is not None:
+            start_position = self._closed_subproof.start_position
+            pre_subproof_state = self._closed_subproof.start_snapshot
+            pending_step = self._closed_subproof.pending_step.with_proof_history(
+                self.journal.commands_between(start_position),
+                self.journal.lean_code_between(start_position)
             )
-            proof_state = self.current.proof_state
-            delta = pending_step.to_delta(pre_subproof_state)
+            
+            proof_state = self.current_proof_state
+            delta = pending_step.to_delta()
             self.journal.add(delta)
-            self.current = pre_subproof_state
-            self.current.add_delta(delta,proof_state)
+            self.journal.replace_range(start_position,delta,pre_subproof_state,proof_state)
+            # reset the 'queue'
+            self._closed_subproof = None
+
 
     def check_current_document(self) -> LeanCheckResult:
-        """Synchronize the current Lean document and refresh the known goals."""
+        """Ask the Lean server to check the document with the pending changes, returns goals or raises an error"""
         result = self.repl.check_code(self.current.lean_file + self.pending_step.lean_code)
-        self.current.proof_state = result.goals
         return result
 
     @contextmanager
@@ -564,6 +573,7 @@ class ProofEngine:
     def undo(self) -> str:
         """Undo the latest user command/subproof and rebuild the active proof flow."""
         self.journal.pop()
+        # reconstruct the world
         self.reconstruct()
         return self.terminal_prompt
 
@@ -572,17 +582,13 @@ class ProofEngine:
 
         # TODO, keep track of the last 0 proof level state is and use that rather than going back to the beginning
         # The longest part of the proof generation is checking, so batch mode will actually make this run pretty quick
+        # so this todo might just be a forever todo.
 
-        if self._setup_state is None or self._setup_journal is None:
-            raise RuntimeError('engine setup snapshot is unavailable')
-
-        # get the commands from the journal (does not include the setup)
+        # get the commands from the journal (not including protected steps)
         commands = list(self.journal.export_commands())
-        # go back to the setup state
-        self.current = self._setup_state.copy()
-        self.journal = self._setup_journal.copy()
+        self.journal.truncate(self.journal.protected_steps)
         # clear any variables
-        self._closed_subproofs.clear()
+        self._closed_subproof = None
         self._macro_depth = 0
         self._batch_mode = False
         self.proof_level = 0
@@ -599,8 +605,7 @@ class ProofEngine:
         
         self.terminal_prompt = result
 
-        if commands:
-            self.execute_batch(commands)
+        self.execute_batch(commands)
         
         return self.terminal_prompt
 
@@ -752,19 +757,18 @@ class ProofEngine:
             # if we are not in a macro
             pre_subproof_state = self.current.copy()
             # find the current spot in the journal
-            start_delta = len(self.journal)
+            start_position = len(self.journal)
             try:
                 # do the subproof
                 yield
             finally:
-                # add this as a closed subproof
-                self._closed_subproofs.append(
-                    CloseSubproofInfo(
-                        start_delta,
+                # add the proof to the close subproof.
+                # this will be the outermost proof to collapse
+                self._closed_subproof = CloseSubproofInfo(
+                        start_position,
                         pre_subproof_state,
                         state_changes,
                     )
-                )
 
 
     def do_subproof(self, prompt: str) -> ProofGenerator:
@@ -920,42 +924,3 @@ apply xin"""
 
 
         return run
-    
-
-# Undo should be within reach.
-# I belive the issue we will run into is that we still need to update state (even in collapsed subproofs)
-# so that the commands know what they are dealing with
-# This will be true for all macro commands, including naked_single, even if it doesn't matter as much
-# There will have to be commits to change grid state, and the user command level commits to change the user commands and lean code
-
-
-#     def undo(self):
-#         # just get rid of the last command
-#         try:
-#             self.journal.pop()
-#         except ValueError:
-#             raise RuntimeError('no steps to undo')
-        
-#         # recreate the world
-#         self.reconstruct()
-
-#     def reconstruct(self):
-#         # find the latest top level snapshot
-#         self.current = State() # TODO, this just always chooses initial, it should take the most recent top level snapshot
-#         self._active_gen = self.controller()
-#         self.terminal_prompt = next(self._active_gen)
-
-#         self.is_reconstructing = True
-
-#         for command in self.journal.commands():
-#             self.terminal_prompt = self._active_gen.send(command)
-
-#         # after this proocess, _active_gen is in the correct position
-#         self.is_reconstructing = False
-
-#         # recreate the current state
-#         self.current.add_journal(self.journal)
-#         # update the lean server too
-#         goals, _ = self.repl.check_code(self.current.lean_file)
-#         # keep the proof state
-#         self.current.proof_state = goals

@@ -2,7 +2,6 @@ import unittest
 from types import SimpleNamespace
 from typing import Any, cast
 
-from sudoku_prover_app.core.constraint_registry import Constraint
 from sudoku_prover_app.core.argument_parser import ArgumentSpec, parse_args
 from sudoku_prover_app.core.journal import Delta, Journal, State
 from sudoku_prover_app.core.tactic_registry import CommandRegistry
@@ -63,45 +62,58 @@ class RegistryTests(unittest.TestCase):
             registry.register('mismatch', ['cell'])(mismatch)
 
 
-class ReversibleJournalTests(unittest.TestCase):
-    def test_delta_inverse_restores_replaced_and_removed_state(self) -> None:
-        original_region = Constraint(
-            'region',
-            'UniqueSet',
-            'UniqueSet f {0, 1}',
-            frozenset({0, 1}),
-            'P.region',
-            0,
+class JournalCursorTests(unittest.TestCase):
+    def test_journal_replays_current_state_when_position_changes_and_branches(self) -> None:
+        journal = Journal(state_factory=lambda: State([None, None]))
+        first = Delta(
+            ['set first'],
+            'first proof\n',
+            {0: 1},
+            {1: {3: ('region', 'row')}},
+            {'region': 'first'},
         )
-        new_region = Constraint(
-            'new_region',
-            'UniqueSet',
-            'UniqueSet f {2, 3}',
-            frozenset({2, 3}),
-            'P.new_region',
-            1,
+        second = Delta(
+            ['set second'],
+            'second proof\n',
+            {1: 2},
+            {1: {3: None}},
+            {'region': 'second'},
         )
-        before = State(
-            [1, None],
-            eliminations={0: {2: ('region', 'row1')}},
-            hypotheses={'UniqueSet': [original_region]},
-        )
-        delta = Delta(
-            ['change'],
-            'Lean text\n',
-            {0: 3, 1: 4},
-            {0: {2: None, 4: ('locked', 'pair')}},
-            {'region': None, 'new_region': new_region},
-            before.copy(),
-        )
-        current = before.copy()
-        current.add_delta(delta, [])
 
-        current.add_delta(delta.inverse())
+        journal.add(first, ['goal'])
+        journal.add(second, [])
+        current = journal.get_current_state()
+        self.assertEqual(current.grid, [1, 2])
+        self.assertEqual(current.hypotheses, {'region': 'second'})
 
-        self.assertEqual(current.grid, before.grid)
-        self.assertEqual(current.eliminations, before.eliminations)
-        self.assertEqual(current.hypotheses, before.hypotheses)
+        journal.restore_position(1)
+
+        self.assertEqual(journal.position, 1)
+        self.assertIs(journal.get_current_state(), current)
+        self.assertEqual(current.grid, [1, None])
+        self.assertEqual(
+            current.eliminations,
+            {1: {3: ('region', 'row')}},
+        )
+        self.assertEqual(current.hypotheses, {'region': 'first'})
+        self.assertEqual(current.commands_list, ['set first'])
+        self.assertEqual(current.lean_file, 'first proof\n')
+        self.assertIsNone(current.proof_state)
+
+        with self.assertRaisesRegex(IndexError, 'out of range'):
+            journal.add(Delta(['invalid'], '', {2: 9}, {}, {}))
+        journal.restore_position(2)
+        self.assertEqual(current.grid, [1, 2])
+        journal.restore_position(1)
+
+        branch = Delta(['branch'], 'branch proof\n', {1: 4}, {}, {})
+        journal.add(branch, [])
+
+        self.assertEqual(journal.position, 2)
+        self.assertEqual(list(journal.commands()), ['set first', 'branch'])
+        self.assertEqual(current.grid, [1, 4])
+        self.assertEqual(current.lean_file, 'first proof\nbranch proof\n')
+        self.assertEqual(len(list(journal.export_commands())), 2)
 
     def test_journal_history_and_protected_boundaries_are_instance_owned(self) -> None:
         delta = Delta(['one'], '', {}, {}, {})
@@ -110,7 +122,10 @@ class ReversibleJournalTests(unittest.TestCase):
 
         with self.assertRaisesRegex(ValueError, 'protected'):
             protected.pop()
+        with self.assertRaisesRegex(ValueError, 'protected history'):
+            protected.restore_position(0)
         self.assertEqual(protected.protected_steps, 1)
+        self.assertEqual(protected.position, 1)
         self.assertEqual(independent.protected_steps, 0)
         self.assertEqual(len(independent), 0)
 
