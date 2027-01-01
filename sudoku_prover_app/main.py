@@ -38,11 +38,11 @@ def verify(file_name: str):
         print('running through the proof')
         engine.execute_batch(proof_text, file_name)
         
-        if engine.current.count_goals() != 0:
+        if engine.count_goals() != 0:
             print("the proof looks incomplete")
             print("ended with the following proof state")
             print(engine.current.grid)
-            print(engine.current.proof_state)
+            print(engine.current_proof_state)
             exit(2)
     
 

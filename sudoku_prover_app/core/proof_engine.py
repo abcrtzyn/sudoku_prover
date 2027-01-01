@@ -290,6 +290,7 @@ class ProofEngine:
         self.generating = False
 
     def _capture_command_transaction(self) -> CommandTransaction:
+        """Get the current engine state"""
         return CommandTransaction(
             self.current_proof_state,
             len(self.journal),
@@ -304,6 +305,7 @@ class ProofEngine:
         )
 
     def _rollback_command_transaction(self, transaction: CommandTransaction) -> None:
+        # basically reset everything to the before command state
         self.generating = True
         self.journal.restore_position(transaction.journal_position)
         self._update_pending_step(
@@ -342,12 +344,17 @@ class ProofEngine:
         if self._invalid_reason is not None:
             raise RuntimeError(f'engine is invalid: {self._invalid_reason}')
 
+        # get the current state of the Engine, this is before command run
         transaction = self._capture_command_transaction()
+        # set it as current
         self._current_transaction = transaction
+        # record how many commands have been done before the current one
         prior_command_count = len(self.current.commands_list)
         try:
+            # run the command
             prompt = self._command_impl(cmd)
         except Exception as error:
+            # if there was an error, try to get back the engine to the before state
             try:
                 self._rollback_command_transaction(transaction)
             except Exception as recovery_error:
@@ -466,7 +473,7 @@ class ProofEngine:
             start_position = self._closed_subproof.start_position
             pre_subproof_state = self._closed_subproof.start_snapshot
             pending_step = self._closed_subproof.pending_step.with_proof_history(
-                self.journal.commands_between(start_position),
+                self.journal.commands_after(start_position),
                 self.journal.lean_code_after(start_position)
             )
             

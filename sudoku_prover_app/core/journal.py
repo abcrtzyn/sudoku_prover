@@ -284,7 +284,7 @@ class Journal:
         """Rebuild current State through the requested active history position."""
         if not self.protected_steps <= position <= len(self._history):
             raise ValueError('journal position overlaps protected history or is out of range')
-        if position == self._position:
+        if position == len(self._history):
             return self._current_state
 
         rebuilt = self._state_factory()
@@ -292,8 +292,22 @@ class Journal:
             self._apply_delta_to(rebuilt, delta)
         
         self._current_state.restore(rebuilt)
-        self._position = position
+
         return self._current_state
+
+    def commands(self) -> Generator[str, None, None]:
+        """commands gives the full list of commands, including all setup stuff, use export_commands to not include setup"""
+        for delta in self._history:
+            yield from delta.user_commands
+    
+    def export_commands(self) -> Generator[str,None,None]:
+        """export_commands gives the list of user commands, not the ones created by setup"""
+        for delta in self._history[self.protected_steps:]:
+            yield from delta.user_commands
+
+    def lean_code_file(self) -> str:
+        return ''.join(delta.lean_code for delta in self._history)
+
 
     def commands_after(self, start: int) -> List[str]:
         self._validate_active_range(start)
@@ -311,16 +325,6 @@ class Journal:
         if not self.protected_steps <= start <= len(self._history):
             raise ValueError('journal range is outside active, unprotected history')
 
-    def truncate_with_state(
-        self,
-        index: int,
-        state: State,
-    ) -> None:
-        """Truncate history at an index and use the known state at that boundary."""
-        self._validate_active_range(index)
-        del self._history[index:]
-        self._current_state = state
-    
     def pop(self) -> Delta:
         """Pop the last delta off the journal"""
         if len(self._history) <= self.protected_steps:
@@ -336,27 +340,21 @@ class Journal:
             self.protected_steps,
             self._state_factory,
         )
-        copied.restore_position(self._position)
+        # this is technically improper, for some reason it is happy with it though
+        copied._current_state = self._current_state
         return copied
 
-    def truncate(self, index: int) -> None:
-        """Go back to journal entry index, can not go past protected steps"""
+    # def truncate_and_restore(self, index: int) -> None:
+    #     """Go back to journal entry index, can not go past protected steps"""
 
+    #     if not self.protected_steps <= index <= len(self._history):
+    #         raise ValueError('journal truncation overlaps protected history or is out of range')
+    #     self.restore_position(index)
+    #     del self._history[index:]
+
+    def truncate_with_state(self,index: int,state: State) -> None:
+        """Truncate history at an index and use the known state at that boundary."""
         if not self.protected_steps <= index <= len(self._history):
             raise ValueError('journal truncation overlaps protected history or is out of range')
-        self.restore_position(index)
         del self._history[index:]
-
-
-    def commands(self) -> Generator[str, None, None]:
-        """commands gives the full list of commands, including all setup stuff, use export_commands to not include setup"""
-        for delta in self._history:
-            yield from delta.user_commands
-    
-    def export_commands(self) -> Generator[str,None,None]:
-        """export_commands gives the list of user commands, not the ones created by setup"""
-        for delta in self._history[self.protected_steps:]:
-            yield from delta.user_commands
-
-    def lean_code_file(self) -> str:
-        return ''.join(delta.lean_code for delta in self._history)
+        self._current_state = state

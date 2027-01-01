@@ -57,7 +57,7 @@ class BatchExecutionTests(unittest.TestCase):
         engine.command(basic_tactics.rfl.__name__)
 
         self.assertEqual(len(repl.calls), 2)
-        self.assertIsNotNone(engine.current.proof_state)
+        self.assertIsNotNone(engine.current_proof_state)
 
     def test_batch_checks_lean_once_after_replay(self) -> None:
         repl = FakeLeanRepl()
@@ -66,7 +66,7 @@ class BatchExecutionTests(unittest.TestCase):
         engine.execute_batch([basic_tactics.rfl.__name__, basic_tactics.rfl.__name__])
 
         self.assertEqual(len(repl.calls), 1)
-        self.assertEqual(engine.current.proof_state, [])
+        self.assertEqual(engine.current_proof_state, [])
         self.assertEqual(len(engine.current.commands_list), 2)
         self.assert_history_projection(engine)
 
