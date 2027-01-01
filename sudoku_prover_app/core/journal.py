@@ -180,25 +180,19 @@ class Delta:
     grid_changes: Mapping[int,int | str | None]
     elimination_changes: Mapping[int,Mapping[int | str,Tuple[str,Any] | None]]
     hypotheses_changes: Mapping[str, Constraint | None]
-    inverse_command_count: int
-    inverse_lean_code_length: int
-    inverse_grid_changes: Mapping[int, int | str | None]
-    inverse_elimination_changes: Mapping[int, Mapping[int | str, Tuple[str, Any] | None]]
-    inverse_hypotheses_changes: Mapping[str, Constraint | None]
-
 
 class Journal:
     """keeps track of the command history, every delta is a command or collapsed subproof. Also keeps track of the most up to date state"""
 
     def __init__(
         self,
-        state_factory: Callable[[], State] | None = None,
+        state_factory: Callable[[], State | None] | None = None,
     ):
         self.protected_steps = 0
         # get state management setup
         self._state_factory = state_factory or (lambda: State([]))
 
-        self._current_state = self._state_factory()
+        self._current_state: State | None = self._state_factory()
         self._history: List[Delta] = []
 
     def __iter__(self):
@@ -209,43 +203,28 @@ class Journal:
 
     def get_current_state(self) -> State:
         """Return the owned live State; callers should treat it as read-only."""
+        if self._current_state is None:
+            raise ValueError('current state is unknown')
+        
         return self._current_state
 
     def add(self, step: PendingStep) -> None:
         """Create, append, and apply a delta from a pending step."""
         assert isinstance(step, PendingStep)
         
-        delta = self._create_delta(step, self._current_state)
+        delta = self._create_delta(step)
 
         self._apply_delta(delta)
         self._history.append(delta)
 
     @staticmethod
-    def _create_delta(step: PendingStep, state: State) -> Delta:
+    def _create_delta(step: PendingStep) -> Delta:
         return Delta(
             user_commands=list(step.user_commands),
             lean_code=step.lean_code,
             grid_changes=dict(step.grid_changes),
             elimination_changes={cell: dict(changes) for cell, changes in step.elimination_changes.items()},
             hypotheses_changes=dict(step.hypotheses_changes),
-            # now the inverse stuff
-            inverse_command_count=len(step.user_commands),
-            inverse_lean_code_length=len(step.lean_code),
-            inverse_grid_changes={
-                cell: state.grid[cell]
-                for cell in step.grid_changes
-            },
-            inverse_elimination_changes={
-                cell: {
-                    digit: state.eliminations[cell].get(digit)
-                    for digit in changes
-                }
-                for cell, changes in step.elimination_changes.items()
-            },
-            inverse_hypotheses_changes={
-                name: state.hypotheses.get(name)
-                for name in step.hypotheses_changes
-            },
         )
 
     def _apply_delta(
@@ -256,9 +235,12 @@ class Journal:
 
     @staticmethod
     def _apply_delta_to(
-        state: State,
+        state: State | None,
         delta: Delta,
     ) -> None:
+
+        if state is None:
+            raise ValueError('Can not apply delta to unknown state')
 
         # add the new commands
         state.commands_list.extend(delta.user_commands)
@@ -269,22 +251,6 @@ class Journal:
             delta.grid_changes,
             delta.elimination_changes,
             delta.hypotheses_changes,
-        )
-
-    @staticmethod
-    def _apply_inverse_to(
-        state: State,
-        delta: Delta,
-    ) -> None:
-        if delta.inverse_command_count:
-            del state.commands_list[-delta.inverse_command_count:]
-        if delta.inverse_lean_code_length:
-            state.lean_file = state.lean_file[:-delta.inverse_lean_code_length]
-        Journal._apply_state_changes(
-            state,
-            delta.inverse_grid_changes,
-            delta.inverse_elimination_changes,
-            delta.inverse_hypotheses_changes,
         )
 
     @staticmethod
@@ -347,11 +313,14 @@ class Journal:
             raise ValueError('journal range is outside active, unprotected history')
 
     def pop(self) -> Delta:
-        """Undo and remove the last delta from the journal. Use delta invers to recreate state"""
+        """Undo and remove the last delta from the journal. Results in an unknown current state.
+
+        git tag "before-removing-inverse-delta contains code to generate state from inverse deltas"""
+
         if len(self._history) <= self.protected_steps:
             raise ValueError('Could not pop from journal, steps are protected or list is empty')
         delta = self._history.pop()
-        self._apply_inverse_to(self._current_state, delta)
+        self._current_state = None
         
         return delta
 
