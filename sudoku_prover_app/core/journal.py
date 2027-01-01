@@ -152,19 +152,6 @@ class PendingStep:
         memo[id(self)] = self
         return self
 
-    def to_delta(self) -> Delta:
-        return Delta(
-            list(self.user_commands),
-            self.lean_code,
-            dict(self.grid_changes),
-            {
-                cell: dict(changes)
-                for cell, changes in self.elimination_changes.items()
-            },
-            dict(self.hypotheses_changes),
-        )
-
-
 @dataclass
 class State:
     """Materialized state from the journal. Not for editing"""
@@ -193,6 +180,11 @@ class Delta:
     grid_changes: Mapping[int,int | str | None]
     elimination_changes: Mapping[int,Mapping[int | str,Tuple[str,Any] | None]]
     hypotheses_changes: Mapping[str, Constraint | None]
+    inverse_command_count: int
+    inverse_lean_code_length: int
+    inverse_grid_changes: Mapping[int, int | str | None]
+    inverse_elimination_changes: Mapping[int, Mapping[int | str, Tuple[str, Any] | None]]
+    inverse_hypotheses_changes: Mapping[str, Constraint | None]
 
 
 class Journal:
@@ -200,24 +192,14 @@ class Journal:
 
     def __init__(
         self,
-        history: Iterable[Delta] | None = None,
-        protected_steps: int = 0,
         state_factory: Callable[[], State] | None = None,
     ):
-        # just picking up the history
-        self._history = list(history) if history is not None else []
-
-        if not 0 <= protected_steps <= len(self._history):
-            raise ValueError('protected step count must be within journal history')
-        self.protected_steps = protected_steps
+        self.protected_steps = 0
         # get state management setup
         self._state_factory = state_factory or (lambda: State([]))
 
         self._current_state = self._state_factory()
-
-        # and create the current state
-        for delta in self._history:
-            self._apply_delta(delta)
+        self._history: List[Delta] = []
 
     def __iter__(self):
         return iter(self._history)
@@ -229,13 +211,42 @@ class Journal:
         """Return the owned live State; callers should treat it as read-only."""
         return self._current_state
 
-    def add(self, step: PendingStep | Delta) -> None:
-        """Convert pending steps to deltas, then append and apply them."""
-        delta = step.to_delta() if isinstance(step, PendingStep) else step
-        # add the delta to the state
+    def add(self, step: PendingStep) -> None:
+        """Create, append, and apply a delta from a pending step."""
+        assert isinstance(step, PendingStep)
+        
+        delta = self._create_delta(step, self._current_state)
+
         self._apply_delta(delta)
-        # add the delta to the end of the journal
         self._history.append(delta)
+
+    @staticmethod
+    def _create_delta(step: PendingStep, state: State) -> Delta:
+        return Delta(
+            user_commands=list(step.user_commands),
+            lean_code=step.lean_code,
+            grid_changes=dict(step.grid_changes),
+            elimination_changes={cell: dict(changes) for cell, changes in step.elimination_changes.items()},
+            hypotheses_changes=dict(step.hypotheses_changes),
+            # now the inverse stuff
+            inverse_command_count=len(step.user_commands),
+            inverse_lean_code_length=len(step.lean_code),
+            inverse_grid_changes={
+                cell: state.grid[cell]
+                for cell in step.grid_changes
+            },
+            inverse_elimination_changes={
+                cell: {
+                    digit: state.eliminations.get(cell, {}).get(digit)
+                    for digit in changes
+                }
+                for cell, changes in step.elimination_changes.items()
+            },
+            inverse_hypotheses_changes={
+                name: state.hypotheses.get(name)
+                for name in step.hypotheses_changes
+            },
+        )
 
     def _apply_delta(
         self,
@@ -253,11 +264,41 @@ class Journal:
         state.commands_list.extend(delta.user_commands)
         # add the new proof text
         state.lean_file += delta.lean_code
-        # make the changes to the grid
-        for cell, digit in delta.grid_changes.items():
+        Journal._apply_state_changes(
+            state,
+            delta.grid_changes,
+            delta.elimination_changes,
+            delta.hypotheses_changes,
+        )
+
+    @staticmethod
+    def _apply_inverse_to(
+        state: State,
+        delta: Delta,
+    ) -> None:
+        if delta.inverse_command_count:
+            del state.commands_list[-delta.inverse_command_count:]
+        if delta.inverse_lean_code_length:
+            state.lean_file = state.lean_file[:-delta.inverse_lean_code_length]
+        Journal._apply_state_changes(
+            state,
+            delta.inverse_grid_changes,
+            delta.inverse_elimination_changes,
+            delta.inverse_hypotheses_changes,
+        )
+
+    @staticmethod
+    def _apply_state_changes(
+        state: State,
+        grid_changes: Mapping[int, int | str | None],
+        elimination_changes: Mapping[
+            int, Mapping[int | str, Tuple[str, Any] | None]
+        ],
+        hypotheses_changes: Mapping[str, Constraint | None],
+    ) -> None:
+        for cell, digit in grid_changes.items():
             state.grid[cell] = digit
-        # make changes to the eliminations
-        for cell, changes in delta.elimination_changes.items():
+        for cell, changes in elimination_changes.items():
             for digit, reason in changes.items():
                 if reason is None:
                     if cell in state.eliminations:
@@ -267,26 +308,11 @@ class Journal:
                 else:
                     state.eliminations[cell][digit] = reason
         # make changes to the hypotheses
-        for name, constraint in delta.hypotheses_changes.items():
+        for name, constraint in hypotheses_changes.items():
             if constraint is None:
                 state.hypotheses.pop(name, None)
             else:
                 state.hypotheses[name] = constraint
-        
-    # def restore_position(self, position: int) -> State:
-    #     """Rebuild current State through the requested active history position."""
-    #     if not self.protected_steps <= position <= len(self._history):
-    #         raise ValueError('journal position overlaps protected history or is out of range')
-    #     if position == len(self._history):
-    #         return self._current_state
-
-    #     rebuilt = self._state_factory()
-    #     for delta in self._history[:position]:
-    #         self._apply_delta_to(rebuilt, delta)
-        
-    #     self._current_state.restore(rebuilt)
-
-        # return self._current_state
 
     def commands(self) -> Generator[str, None, None]:
         """commands gives the full list of commands, including all setup stuff, use export_commands to not include setup"""
@@ -319,31 +345,21 @@ class Journal:
             raise ValueError('journal range is outside active, unprotected history')
 
     def pop(self) -> Delta:
-        """Pop the last delta off the journal"""
+        """Undo and remove the last delta from the journal."""
         if len(self._history) <= self.protected_steps:
             raise ValueError('Could not pop from journal, steps are protected or list is empty')
         delta = self._history.pop()
-        # recreate the current state
-        self.restore_position(len(self._history))
+        self._apply_inverse_to(self._current_state, delta)
+        
         return delta
 
     def copy(self) -> Journal:
-        copied = Journal(
-            deepcopy(self._history),
-            self.protected_steps,
-            self._state_factory,
-        )
-        # this is technically improper, for some reason it is happy with it though
-        copied._current_state = self._current_state
+        history, current_state = deepcopy((self._history, self._current_state))
+        copied = Journal(lambda: current_state)
+        copied._state_factory = self._state_factory
+        copied.protected_steps = self.protected_steps
+        copied._history = history
         return copied
-
-    # def truncate_and_restore(self, index: int) -> None:
-    #     """Go back to journal entry index, can not go past protected steps"""
-
-    #     if not self.protected_steps <= index <= len(self._history):
-    #         raise ValueError('journal truncation overlaps protected history or is out of range')
-    #     self.restore_position(index)
-    #     del self._history[index:]
 
     def truncate_with_state(self,index: int,state: State) -> None:
         """Truncate history at an index and use the known state at that boundary."""

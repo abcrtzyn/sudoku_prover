@@ -2,6 +2,7 @@ import unittest
 from types import SimpleNamespace
 from typing import Any, List, cast
 
+from sudoku_prover_app.core.constraint_registry import Constraint
 from sudoku_prover_app.core.journal import Journal, PendingStep, State
 from sudoku_prover_app.core.proof_engine import ProofEngine
 from sudoku_prover_app.tactics import basic_tactics
@@ -110,6 +111,145 @@ class BatchExecutionTests(unittest.TestCase):
         self.assertEqual(delta.lean_code, 'fill proof\n')
         self.assertEqual(delta.grid_changes, {0: 4})
         self.assertEqual(journal.get_current_state().grid, [4])
+
+    def test_pop_applies_delta_inverse_and_restores_full_state(self) -> None:
+        prior_hypothesis = cast(Constraint, 'prior hypothesis')
+        new_hypothesis = cast(Constraint, 'new hypothesis')
+        initial_state = State(
+            [None, 2],
+            ['existing command'],
+            'existing proof\n',
+            {1: {3: ('prior', 'row')}},
+            {'prior': prior_hypothesis},
+        )
+        initial_snapshot = initial_state.copy()
+        journal = Journal(state_factory=lambda: initial_state)
+        pending_step = PendingStep(
+            user_commands=('new command',),
+            lean_code='new proof\n',
+            grid_changes={0: 4, 1: None},
+            elimination_changes={
+                0: {4: ('new', 'column')},
+                1: {3: None},
+            },
+            hypotheses_changes={
+                'prior': None,
+                'new': new_hypothesis,
+            },
+        )
+
+        journal.add(pending_step)
+        delta = journal.pop()
+
+        self.assertEqual(
+            delta.inverse_grid_changes,
+            {0: None, 1: 2},
+        )
+        self.assertEqual(
+            delta.inverse_elimination_changes,
+            {0: {4: None}, 1: {3: ('prior', 'row')}},
+        )
+        self.assertEqual(
+            delta.inverse_hypotheses_changes,
+            {'prior': prior_hypothesis, 'new': None},
+        )
+        self.assertEqual(delta.inverse_command_count, 1)
+        self.assertEqual(delta.inverse_lean_code_length, len('new proof\n'))
+        self.assertIs(journal.get_current_state(), initial_state)
+        self.assertEqual(initial_state, initial_snapshot)
+        self.assertEqual(len(journal), 0)
+
+    def test_copy_preserves_history_and_state_independently(self) -> None:
+        prior_hypothesis = cast(Constraint, 'prior hypothesis')
+        new_hypothesis = cast(Constraint, 'new hypothesis')
+        journal = Journal(
+            state_factory=lambda: State(
+                [None, None],
+                hypotheses={'prior': prior_hypothesis},
+            )
+        )
+        journal.add(
+            PendingStep()
+            .with_user_command('first')
+            .with_lean_code('first proof\n')
+            .with_grid_change(0, 4)
+        )
+        journal.add(
+            PendingStep()
+            .with_user_command('second')
+            .with_lean_code('second proof\n')
+            .with_grid_change(1, 3)
+            .with_hypothesis_change('prior', None)
+            .with_hypothesis_change('new', new_hypothesis)
+        )
+        journal.protected_steps = 1
+        original_state = journal.get_current_state()
+
+        copied = journal.copy()
+
+        self.assertIsNot(copied.get_current_state(), original_state)
+        self.assertEqual(copied.get_current_state(), original_state)
+        self.assertEqual(copied.protected_steps, 1)
+        self.assertEqual(list(copied.commands()), list(journal.commands()))
+        self.assertEqual(len(copied), len(journal))
+
+        popped_delta = copied.pop()
+
+        self.assertEqual(copied.get_current_state().grid, [4, None])
+        self.assertIs(
+            copied.get_current_state().hypotheses['prior'],
+            popped_delta.inverse_hypotheses_changes['prior'],
+        )
+        self.assertNotIn('prior', original_state.hypotheses)
+        self.assertEqual(original_state.grid, [4, 3])
+        self.assertEqual(len(copied), 1)
+        self.assertEqual(len(journal), 2)
+
+    def test_successive_pops_restore_each_prior_delta_state(self) -> None:
+        journal = Journal(state_factory=lambda: State([None]))
+        journal.add(
+            PendingStep()
+            .with_user_command('first')
+            .with_lean_code('first proof\n')
+            .with_grid_change(0, 4)
+        )
+        journal.add(
+            PendingStep()
+            .with_user_command('second')
+            .with_lean_code('second proof\n')
+            .with_grid_change(0, None)
+        )
+
+        second_delta = journal.pop()
+
+        self.assertEqual(second_delta.inverse_grid_changes, {0: 4})
+        self.assertEqual(journal.get_current_state().grid, [4])
+        self.assertEqual(journal.get_current_state().commands_list, ['first'])
+        self.assertEqual(journal.get_current_state().lean_file, 'first proof\n')
+
+        first_delta = journal.pop()
+
+        self.assertEqual(first_delta.inverse_grid_changes, {0: None})
+        self.assertEqual(journal.get_current_state().grid, [None])
+        self.assertEqual(journal.get_current_state().commands_list, [])
+        self.assertEqual(journal.get_current_state().lean_file, '')
+
+    def test_pop_does_not_cross_protected_history(self) -> None:
+        journal = Journal(state_factory=lambda: State([None]))
+        journal.add(
+            PendingStep()
+            .with_user_command('protected')
+            .with_lean_code('proof\n')
+            .with_grid_change(0, 4)
+        )
+        journal.protected_steps = 1
+        state_after_setup = journal.get_current_state().copy()
+
+        with self.assertRaisesRegex(ValueError, 'steps are protected'):
+            journal.pop()
+
+        self.assertEqual(journal.get_current_state(), state_after_setup)
+        self.assertEqual(len(journal), 1)
 
     def test_pending_step_staging_and_direct_mutation_require_generating(self) -> None:
         engine = self.make_engine()

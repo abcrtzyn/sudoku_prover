@@ -12,7 +12,7 @@ from sudoku_prover_app.core.constraint_registry import (
     constraint_registry,
 )
 from sudoku_prover_app.core.core_types import LeanCheckResult
-from sudoku_prover_app.core.journal import Delta, PendingStep, State
+from sudoku_prover_app.core.journal import PendingStep, State
 from sudoku_prover_app.core.proof_engine import ProofEngine
 from sudoku_prover_app.io.file_exporter import export_file
 from sudoku_prover_app.io.file_parser import import_file
@@ -226,14 +226,12 @@ class ConstraintRegistryTests(unittest.TestCase):
 
         engine.setup()
         engine.journal.add(
-            Delta(
-                [],
-                '',
-                {cell: 1 for cell in range(puzzle.cell_count)},
-                {},
-                {},
-            ),
-            engine.current.proof_state,
+            PendingStep(
+                grid_changes={
+                    cell: 1
+                    for cell in range(puzzle.cell_count)
+                }
+            )
         )
         engine.command('finish')
 
