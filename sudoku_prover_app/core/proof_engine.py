@@ -7,7 +7,7 @@ from typing import Any, Callable, Concatenate, Generator, Iterable, List, ParamS
 from sudoku_prover_app.core.argument_parser import parse_args
 from sudoku_prover_app.core.constraint_registry import Constraint
 from sudoku_prover_app.core.tactic_registry import command_registry
-from sudoku_prover_app.core.core_types import CommandError, CommandOutcome, CommandStatus, CommandTemplate, LeanCheckError, LeanCheckResult, ProofGenerator, RunFunc
+from sudoku_prover_app.core.core_types import CommandError, CommandTemplate, LeanCheckError, LeanCheckResult, ProofGenerator, RunFunc
 from sudoku_prover_app.io.file_exporter import export_file
 from sudoku_prover_app.core.journal import Journal, PendingStep, State
 
@@ -106,9 +106,6 @@ class ProofEngine:
 
         self._batch_mode = False
         """Flag if batch mode is on. Is only modified for execute_batch. Runs all commands, but doesn't check the proof until the end"""
-
-        self._invalid_reason: str | None = None
-        self._current_transaction: CommandTransaction | None = None
 
         self.current_proof_state: List[str] = []
         """The current Lean proof state, just whatever lean spits back for goals basically"""
@@ -288,97 +285,15 @@ class ProofEngine:
         self._update_pending_step(lambda _pending: PendingStep())
         # we are no longer generating
         self.generating = False
-
-    def _capture_command_transaction(self) -> CommandTransaction:
-        """Get the current engine state"""
-        return CommandTransaction(
-            self.current_proof_state,
-            len(self.journal),
-            self.pending_step.copy(),
-            self.proof_level,
-            self._place_dot,
-            self._closed_subproof,
-            self._macro_depth,
-            self.terminal_prompt,
-            self.generating,
-            self._batch_mode,
-        )
-
-    def _rollback_command_transaction(self, transaction: CommandTransaction) -> None:
-        # basically reset everything to the before command state
-        self.generating = True
-        self.journal.restore_position(transaction.journal_position)
-        self._update_pending_step(
-            lambda _pending: transaction.pending_step.copy()
-        )
-        self.proof_level = transaction.proof_level
-        self._place_dot = transaction.place_dot
-        self._closed_subproof = transaction.closed_subproof
-        self._macro_depth = transaction.macro_depth
-        self.terminal_prompt = transaction.terminal_prompt
-        self._batch_mode = transaction.batch_mode
-
-        if transaction.generator_advanced:
-            if transaction.batch_mode:
-                self._invalid_reason = 'batch command failed; discard and reconstruct the engine'
-            else:
-                try:
-                    self.reconstruct()
-                except Exception as error:
-                    self._invalid_reason = f'command recovery failed: {error}'
-                    raise
-        else:
-            self.generating = transaction.generating
-
-    def command(self, cmd: str) -> str | None:
-        """The main interface to the proof engine from the UI, run a command here"""
-        return self.execute_command(cmd).prompt
-
+    
     def command_internal(self,cmd:str):
         """internal run prepared and commit, used for setup and such"""
         result = self.check_current_document()
         self.commit(cmd,result.goals)
-
-    def execute_command(self, cmd: str) -> CommandOutcome:
-        """Execute one command as a transaction while retaining the legacy prompt API."""
-        if self._invalid_reason is not None:
-            raise RuntimeError(f'engine is invalid: {self._invalid_reason}')
-
-        # get the current state of the Engine, this is before command run
-        transaction = self._capture_command_transaction()
-        # set it as current
-        self._current_transaction = transaction
-        # record how many commands have been done before the current one
-        prior_command_count = len(self.current.commands_list)
-        try:
-            # run the command
-            prompt = self._command_impl(cmd)
-        except Exception as error:
-            # if there was an error, try to get back the engine to the before state
-            try:
-                self._rollback_command_transaction(transaction)
-            except Exception as recovery_error:
-                self._invalid_reason = str(recovery_error)
-                error.add_note(f'Engine recovery also failed: {recovery_error}')
-            finally:
-                self._current_transaction = None
-            raise
-        self._current_transaction = None
-
-        command_name = cmd.split(maxsplit=1)[0] if cmd.split() else ''
-        if len(self.current.commands_list) > prior_command_count:
-            return CommandOutcome(CommandStatus.COMMITTED, prompt)
-        if command_name in CONTROLS or not command_name:
-            return CommandOutcome(CommandStatus.CONTROL, prompt)
-
-        self._rollback_command_transaction(transaction)
-        return CommandOutcome(CommandStatus.REJECTED, prompt)
-
-    def _command_impl(self,cmd:str):
+    def command(self,cmd:str):
         """user input function, given a command, gives it to the active proof generator,
         returns with the next user prompt"""
-
-        if not cmd.strip():
+        if cmd.strip() == '':
             print('no command given, no action taken')
             return
         args = cmd.split(maxsplit=1)
@@ -387,6 +302,7 @@ class ProofEngine:
         
         # find the right commamnd
         # ui commands first
+
         if name in CONTROLS:
             # NOTE, every single one of these ui commands must exit, return or raise an error
             # I guess at this point, if they don't they will error because they arent in the command_registry
@@ -440,8 +356,6 @@ class ProofEngine:
             return
 
         try:
-            if self._current_transaction is not None:
-                self._current_transaction.generator_advanced = True
             result = self._active_gen.send(proof_gen)
             if isinstance(result, CommandError):
                 raise result
@@ -450,12 +364,17 @@ class ProofEngine:
             print(e)
             # this is a safe error
             return
+        except Exception:
+            print('non-command-error in command processing or text creation')
+            raise
 
         if self._batch_mode:
+            # pretend like there are no goals
             goals = []
         else:
             check_result = self.check_current_document()
             goals = check_result.goals
+
         # this code is good, lets commit it
         self.commit(cmd, goals)
 
@@ -468,20 +387,22 @@ class ProofEngine:
 
         Takes commands and lean code from the committed deltas but uses the grid, eliminations, hypotheses from the subproof info
         """
+
+        if self._closed_subproof is None:
+            return
         
-        if self._closed_subproof is not None:
-            start_position = self._closed_subproof.start_position
-            pre_subproof_state = self._closed_subproof.start_snapshot
-            pending_step = self._closed_subproof.pending_step.with_proof_history(
-                self.journal.commands_after(start_position),
-                self.journal.lean_code_after(start_position)
-            )
-            
-            delta = pending_step.to_delta()
-            self.journal.truncate_with_state(start_position, pre_subproof_state)
-            self.journal.add(delta)
-            # reset the 'queue'
-            self._closed_subproof = None
+        start_position = self._closed_subproof.start_position
+        pre_subproof_state = self._closed_subproof.start_snapshot
+        pending_step = self._closed_subproof.pending_step.with_proof_history(
+            self.journal.commands_after(start_position),
+            self.journal.lean_code_after(start_position)
+        )
+
+        delta = pending_step.to_delta()
+        self.journal.truncate_with_state(start_position, pre_subproof_state)
+        self.journal.add(delta)
+        # reset the 'queue'
+        self._closed_subproof = None
 
 
     def check_current_document(self) -> LeanCheckResult:
@@ -514,6 +435,10 @@ class ProofEngine:
         
         If running from a file, you can zip with line numbers and provide a file name in source_name
         Location of an error will be reported if possible"""
+
+        ### TODO, this might need a litte bit of rework. I removed a check for if the command actually committed,
+        # if a command fails to run during batch mode, it means there was some sort of error in the command processing and that should crash the program
+        # rather than polietly say "the command didn't run"
             
         with self._batch_scope():
             completed = 0
@@ -529,17 +454,12 @@ class ProofEngine:
 
                     lean_start = self.current.lean_file.count('\n')
                     try:
-                        outcome = self.execute_command(cmd)
+                        self.command(cmd)
                     except Exception as error:
                         if source_name is not None and line_number is not None:
                             error.add_note(f'{source_name}:{line_number} produced this error.')
                         raise
 
-                    if outcome.status is not CommandStatus.COMMITTED:
-                        error = ValueError(f'Command did not execute: {cmd}')
-                        if source_name is not None and line_number is not None:
-                            error.add_note(f'{source_name}:{line_number} produced this error.')
-                        raise error
                     lean_end = self.current.lean_file.count('\n')
                     command_ranges.append((lean_start, lean_end, cmd, line_number))
                     completed += 1

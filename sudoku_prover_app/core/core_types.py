@@ -1,7 +1,6 @@
 
 
 from dataclasses import dataclass
-from enum import Enum, auto
 from typing import Any, Callable, Generator
 
 
@@ -38,18 +37,6 @@ class LeanCheckError(RuntimeError):
 
 class CommandError(Exception):
     pass
-
-
-class CommandStatus(Enum):
-    COMMITTED = auto()
-    CONTROL = auto()
-    REJECTED = auto()
-
-
-@dataclass(frozen=True)
-class CommandOutcome:
-    status: CommandStatus
-    prompt: str | None
 
 
 ProofGenerator = Generator[str | CommandError,'ProofGenerator',None]
