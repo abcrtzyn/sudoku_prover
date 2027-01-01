@@ -108,7 +108,7 @@ class JournalStateTests(unittest.TestCase):
             ['second', 'also second'],
         )
 
-    def test_journal_pop_restores_current_state_before_adding_a_branch(self) -> None:
+    def test_journal_pop_invalidates_state_before_replacing_with_a_branch(self) -> None:
         journal = Journal(state_factory=lambda: State([None, None]))
         first = PendingStep(
             user_commands=('set first',),
@@ -127,24 +127,23 @@ class JournalStateTests(unittest.TestCase):
 
         journal.add(first)
         journal.add(second)
-        current = journal.get_current_state()
-        self.assertEqual(current.grid, [1, 2])
-        self.assertEqual(current.hypotheses, {'region': 'second'})
+        self.assertEqual(journal.get_current_state().grid, [1, 2])
+        self.assertEqual(journal.get_current_state().hypotheses, {'region': 'second'})
 
         journal.pop()
 
-        self.assertIs(journal.get_current_state(), current)
-        self.assertEqual(current.grid, [1, None])
-        self.assertEqual(
-            current.eliminations,
-            {1: {3: ('region', 'row')}},
-        )
-        self.assertEqual(current.hypotheses, {'region': 'first'})
-        self.assertEqual(current.commands_list, ['set first'])
-        self.assertEqual(current.lean_file, 'first proof\n')
+        with self.assertRaisesRegex(ValueError, 'unknown'):
+            journal.get_current_state()
 
-        with self.assertRaisesRegex(IndexError, 'out of range'):
-            journal.add(PendingStep(grid_changes={2: 9}))
+        prior_state = State(
+            [1, None],
+            ['set first'],
+            'first proof\n',
+            {1: {3: ('region', 'row')}},
+            {'region': 'first'},
+        )
+        journal.truncate_with_state(1, prior_state)
+        self.assertIs(journal.get_current_state(), prior_state)
 
         branch = PendingStep(
             user_commands=('branch',),
@@ -154,8 +153,8 @@ class JournalStateTests(unittest.TestCase):
         journal.add(branch)
 
         self.assertEqual(list(journal.commands()), ['set first', 'branch'])
-        self.assertEqual(current.grid, [1, 4])
-        self.assertEqual(current.lean_file, 'first proof\nbranch proof\n')
+        self.assertEqual(prior_state.grid, [1, 4])
+        self.assertEqual(prior_state.lean_file, 'first proof\nbranch proof\n')
         self.assertEqual(len(list(journal.export_commands())), 2)
 
     def test_journal_history_and_protected_boundaries_are_instance_owned(self) -> None:

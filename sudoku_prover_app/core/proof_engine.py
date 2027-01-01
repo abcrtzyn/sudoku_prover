@@ -538,7 +538,10 @@ class ProofEngine:
 
         # get the commands from the journal (not including protected steps)
         commands = list(self.journal.export_commands())
-        self.journal.truncate_with_state(self.journal.protected_steps,self._header_state)
+        self.journal.truncate_with_state(
+            self.journal.protected_steps,
+            self._header_state.copy(),
+        )
         # clear any variables
         self._closed_subproof = None
         self._macro_depth = 0
@@ -552,8 +555,7 @@ class ProofEngine:
         self._active_gen = self.main()
         result = next(self._active_gen)
 
-        if isinstance(result, CommandError): # this will never happen here
-            raise result
+        assert not isinstance(result, CommandError)
         
         self.terminal_prompt = result
 

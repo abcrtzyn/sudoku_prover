@@ -116,7 +116,7 @@ class BatchExecutionTests(unittest.TestCase):
         self.assertEqual(delta.grid_changes, {0: 4})
         self.assertEqual(journal.get_current_state().grid, [4])
 
-    def test_pop_applies_delta_inverse_and_restores_full_state(self) -> None:
+    def test_pop_removes_delta_and_invalidates_current_state(self) -> None:
         prior_hypothesis = cast(Constraint, 'prior hypothesis')
         new_hypothesis = cast(Constraint, 'new hypothesis')
         initial_state = State(
@@ -129,13 +129,12 @@ class BatchExecutionTests(unittest.TestCase):
             }),
             {'prior': prior_hypothesis},
         )
-        initial_snapshot = initial_state.copy()
         journal = Journal(state_factory=lambda: initial_state)
         pending_step = PendingStep(
             user_commands=('new command',),
             lean_code='new proof\n',
             grid_changes={0: 4, 1: None},
-            elimination_changes=defaultdict(dict,{
+            elimination_changes=defaultdict(dict, {
                 0: {4: ('new', 'column')},
                 1: {3: None},
             }),
@@ -148,22 +147,19 @@ class BatchExecutionTests(unittest.TestCase):
         journal.add(pending_step)
         delta = journal.pop()
 
+        self.assertEqual(delta.user_commands, ['new command'])
+        self.assertEqual(delta.lean_code, 'new proof\n')
+        self.assertEqual(delta.grid_changes, {0: 4, 1: None})
         self.assertEqual(
-            delta.inverse_grid_changes,
-            {0: None, 1: 2},
+            delta.elimination_changes,
+            {0: {4: ('new', 'column')}, 1: {3: None}},
         )
-        self.assertEqual(
-            delta.inverse_elimination_changes,
-            {0: {4: None}, 1: {3: ('prior', 'row')}},
-        )
-        self.assertEqual(
-            delta.inverse_hypotheses_changes,
-            {'prior': prior_hypothesis, 'new': None},
-        )
-        self.assertEqual(delta.inverse_command_count, 1)
-        self.assertEqual(delta.inverse_lean_code_length, len('new proof\n'))
-        self.assertIs(journal.get_current_state(), initial_state)
-        self.assertEqual(initial_state, initial_snapshot)
+        self.assertEqual(delta.hypotheses_changes, {
+            'prior': None,
+            'new': new_hypothesis,
+        })
+        with self.assertRaisesRegex(ValueError, 'unknown'):
+            journal.get_current_state()
         self.assertEqual(len(journal), 0)
 
     def test_copy_preserves_history_and_state_independently(self) -> None:
@@ -202,11 +198,9 @@ class BatchExecutionTests(unittest.TestCase):
 
         popped_delta = copied.pop()
 
-        self.assertEqual(copied.get_current_state().grid, [4, None])
-        self.assertIs(
-            copied.get_current_state().hypotheses['prior'],
-            popped_delta.inverse_hypotheses_changes['prior'],
-        )
+        with self.assertRaisesRegex(ValueError, 'unknown'):
+            copied.get_current_state()
+        self.assertEqual(popped_delta.user_commands, ['second'])
         self.assertNotIn('prior', original_state.hypotheses)
         self.assertEqual(original_state.grid, [4, 3])
         self.assertEqual(len(copied), 1)
@@ -229,17 +223,15 @@ class BatchExecutionTests(unittest.TestCase):
 
         second_delta = journal.pop()
 
-        self.assertEqual(second_delta.inverse_grid_changes, {0: 4})
-        self.assertEqual(journal.get_current_state().grid, [4])
-        self.assertEqual(journal.get_current_state().commands_list, ['first'])
-        self.assertEqual(journal.get_current_state().lean_file, 'first proof\n')
+        self.assertEqual(second_delta.user_commands, ['second'])
+        with self.assertRaisesRegex(ValueError, 'unknown'):
+            journal.get_current_state()
 
         first_delta = journal.pop()
 
-        self.assertEqual(first_delta.inverse_grid_changes, {0: None})
-        self.assertEqual(journal.get_current_state().grid, [None])
-        self.assertEqual(journal.get_current_state().commands_list, [])
-        self.assertEqual(journal.get_current_state().lean_file, '')
+        self.assertEqual(first_delta.user_commands, ['first'])
+        with self.assertRaisesRegex(ValueError, 'unknown'):
+            journal.get_current_state()
 
     def test_pop_does_not_cross_protected_history(self) -> None:
         journal = Journal(state_factory=lambda: State([None]))
