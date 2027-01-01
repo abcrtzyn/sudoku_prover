@@ -184,14 +184,6 @@ class State:
             deepcopy(self.eliminations),
             deepcopy(self.hypotheses),
         )
-
-    # def restore(self, snapshot: State) -> None:
-    #     """Restore this live state from a snapshot without replacing the object."""
-    #     self.grid = snapshot.grid.copy()
-    #     self.commands_list = snapshot.commands_list.copy()
-    #     self.lean_file = snapshot.lean_file
-    #     self.eliminations = deepcopy(snapshot.eliminations)
-    #     self.hypotheses = deepcopy(snapshot.hypotheses)
     
 @dataclass
 class Delta:
@@ -280,20 +272,20 @@ class Journal:
             else:
                 state.hypotheses[name] = constraint
         
-    def restore_position(self, position: int) -> State:
-        """Rebuild current State through the requested active history position."""
-        if not self.protected_steps <= position <= len(self._history):
-            raise ValueError('journal position overlaps protected history or is out of range')
-        if position == len(self._history):
-            return self._current_state
+    # def restore_position(self, position: int) -> State:
+    #     """Rebuild current State through the requested active history position."""
+    #     if not self.protected_steps <= position <= len(self._history):
+    #         raise ValueError('journal position overlaps protected history or is out of range')
+    #     if position == len(self._history):
+    #         return self._current_state
 
-        rebuilt = self._state_factory()
-        for delta in self._history[:position]:
-            self._apply_delta_to(rebuilt, delta)
+    #     rebuilt = self._state_factory()
+    #     for delta in self._history[:position]:
+    #         self._apply_delta_to(rebuilt, delta)
         
-        self._current_state.restore(rebuilt)
+    #     self._current_state.restore(rebuilt)
 
-        return self._current_state
+        # return self._current_state
 
     def commands(self) -> Generator[str, None, None]:
         """commands gives the full list of commands, including all setup stuff, use export_commands to not include setup"""

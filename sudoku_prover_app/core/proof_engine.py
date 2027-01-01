@@ -129,6 +129,9 @@ class ProofEngine:
         
         engine.commit adds them to the journal"""
 
+        self._header_state: State
+        """The state immediately after setup, used as the starting point of reconstruction"""
+
     ### CURRENT TRANSACTION DATA STUFF
     ### ALL ABOUT FIGURING OUT HOW TO CHANGE IT AND STUFF
     ### STUFF STUFF STUFF...
@@ -255,7 +258,10 @@ class ProofEngine:
             self.tactic('')
             self.command_internal('intialize constraints')
             self.journal.protected_steps += 1
-
+            
+            # make a copy of the state at this point
+            # this is the starting point after setup
+            self._header_state = self.current.copy()
             
             self._active_gen = self.main()
             result = next(self._active_gen)
@@ -512,7 +518,7 @@ class ProofEngine:
 
         # get the commands from the journal (not including protected steps)
         commands = list(self.journal.export_commands())
-        self.journal.truncate(self.journal.protected_steps)
+        self.journal.truncate_with_state(self.journal.protected_steps,self._header_state)
         # clear any variables
         self._closed_subproof = None
         self._macro_depth = 0
