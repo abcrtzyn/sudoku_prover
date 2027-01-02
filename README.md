@@ -47,7 +47,7 @@ The program has a few commands
 
 ## Testing
 
-All puzzles in Puzzles/ should be complete. They can all be tested with `tests/verify_puzzle_bank.sh`
+All puzzles in Puzzles/ should be complete. Run the full proof bank with `sudoku-verify-bank`.
 
 Python code has some tests, run `pytest` to test the Python framework.
 

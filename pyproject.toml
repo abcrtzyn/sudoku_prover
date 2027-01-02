@@ -10,6 +10,7 @@ dependencies = [
 
 [project.scripts]
 sudoku = "sudoku_prover_app.main:main"
+sudoku-verify-bank = "sudoku_prover_app.puzzle_bank:main"
 
 [build-system]
 requires = ["hatchling"]
